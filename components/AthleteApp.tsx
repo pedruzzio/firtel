@@ -7,6 +7,7 @@ import StravaConnect from "@/components/StravaConnect";
 import { btnGhost, btnPrimary, CommentThread, inputCls, TypeBadge } from "@/components/shared";
 import { EndRelationButton, JoinCoach } from "@/components/Relation";
 import AccountSection from "@/components/Account";
+import { RpeHelp, WelcomeCard } from "@/components/Onboarding";
 import { loadCycles, loadPlanIds, loadRange, RangeData } from "@/lib/data";
 import { matchSessions, StravaActivity, Suggestion } from "@/lib/match";
 import {
@@ -190,6 +191,7 @@ function SessionCard({
               ))}
             </div>
             <div className="flex justify-between text-xs text-muted mt-1"><span>łatwo</span><span>maksymalnie</span></div>
+            <RpeHelp value={rpe} />
           </div>
 
           <textarea className={inputCls} rows={2} value={note} onChange={(e) => setNote(e.target.value)}
@@ -417,9 +419,11 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
               )}
             </header>
 
-            {data.sessions.length === 0 && (
+            <WelcomeCard role="athlete" userId={profile.id} />
+
+            {data.sessions.length === 0 && coachId && (
               <div className="bg-white border border-line rounded-2xl p-5 text-muted">
-                Trener nie dodał jeszcze żadnego treningu. Gdy to zrobi, zobaczysz go tutaj.
+                {coachName} nie dodał jeszcze żadnego treningu. Gdy to zrobi, zobaczysz go tutaj. Możesz w tym czasie połączyć Stravę w zakładce „Ja”.
               </div>
             )}
 

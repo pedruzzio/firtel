@@ -7,6 +7,7 @@ import CoachCalendar from "@/components/CoachCalendar";
 import CoachLibrary from "@/components/CoachLibrary";
 import { Modal, btnGhost } from "@/components/shared";
 import AccountSection from "@/components/Account";
+import { WelcomeCard } from "@/components/Onboarding";
 
 export type CoachProfile = {
   id: string;
@@ -96,6 +97,11 @@ export default function CoachApp({
       </nav>
 
       <main className="flex-1 min-w-0 p-4 md:p-7">
+        {loaded && view === "athletes" && (
+          <div className="max-w-6xl mb-5">
+            <WelcomeCard role="coach" userId={profile.id} onInvite={() => setShowInvite(true)} />
+          </div>
+        )}
         {!loaded ? (
           <p className="text-muted">Ładowanie...</p>
         ) : view === "athletes" ? (

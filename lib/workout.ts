@@ -205,3 +205,18 @@ export function cycleAt(cycles: Cycle[], iso: string): { cycle: Cycle; week: num
   }
   return null;
 }
+
+// Skala RPE (subiektywna ocena wysiłku 1-10) z opisem w języku zawodnika.
+export const RPE_SCALE: { from: number; to: number; label: string; hint: string }[] = [
+  { from: 1, to: 2, label: "Bardzo lekko", hint: "swobodna rozmowa, prawie bez wysiłku" },
+  { from: 3, to: 4, label: "Lekko", hint: "oddech spokojny, mówisz pełnymi zdaniami" },
+  { from: 5, to: 6, label: "Umiarkowanie", hint: "oddech przyspieszony, mówisz krótszymi zdaniami" },
+  { from: 7, to: 8, label: "Ciężko", hint: "da się wypowiedzieć kilka słów, wysiłek wyraźnie męczy" },
+  { from: 9, to: 9, label: "Bardzo ciężko", hint: "prawie na granicy, mówienie jest trudne" },
+  { from: 10, to: 10, label: "Maksymalnie", hint: "wszystko, co masz, nie da się dłużej" },
+];
+
+export function rpeLabel(n: number | null | undefined): string {
+  if (n == null) return "";
+  return RPE_SCALE.find((r) => n >= r.from && n <= r.to)?.label.toLowerCase() ?? "";
+}

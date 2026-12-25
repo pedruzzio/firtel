@@ -11,7 +11,7 @@ import {
 import { ensurePlanId, loadCycles, loadRange, loadTemplates, RangeData } from "@/lib/data";
 import {
   addDays, Comment, Cycle, CycleColor, CYCLE_COLORS, cycleAt, DAY_NAMES, EXEC_STYLE,
-  execState, fmtDuration, fmtKm, fmtPace, fromISO, Session, sessionLoad, startOfWeek, Template,
+  execState, fmtDuration, fmtKm, fmtPace, fromISO, rpeLabel, Session, sessionLoad, startOfWeek, Template,
   toISO, typeInfo, WORKOUT_TYPES, WorkoutType, weekLabel, prettyDate,
 } from "@/lib/workout";
 
@@ -277,6 +277,12 @@ export default function CoachCalendar({
 
       {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
 
+      {weekSessions.length === 0 && (
+        <div className="bg-white border border-dashed border-[#BDBBB1] rounded-2xl px-5 py-4 text-sm text-muted">
+          Ten tydzień jest jeszcze pusty. Kliknij „+ Dodaj” przy wybranym dniu, wpisz trening albo wybierz gotowy z biblioteki szablonów. Zawodnik zobaczy go od razu.
+        </div>
+      )}
+
       {/* Cykle */}
       <section aria-label="Cykle" className="bg-white border border-line rounded-2xl p-3 px-4">
         <div className="flex items-center justify-between mb-2">
@@ -515,7 +521,7 @@ export default function CoachCalendar({
                           ? ` · ${fmtPace(draftLog.actual_distance_km, draftLog.actual_duration_minutes)}`
                           : ""}
                         {draftLog.avg_heartrate ? ` · tętno ${Math.round(draftLog.avg_heartrate)}` : ""}
-                        {draftLog.rpe ? ` · RPE ${draftLog.rpe}/10` : ""}
+                        {draftLog.rpe ? ` · RPE ${draftLog.rpe}/10 (${rpeLabel(draftLog.rpe)})` : ""}
                         {draftLog.source === "strava" ? " · ze Stravy" : ""}
                       </>
                     )}
