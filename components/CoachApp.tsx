@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import CoachAthletes from "@/components/CoachAthletes";
 import CoachCalendar from "@/components/CoachCalendar";
@@ -8,6 +8,7 @@ import CoachLibrary from "@/components/CoachLibrary";
 import { Modal, btnGhost } from "@/components/shared";
 import AccountSection from "@/components/Account";
 import { WelcomeCard } from "@/components/Onboarding";
+import NotificationBell, { Notif } from "@/components/Notifications";
 
 export type CoachProfile = {
   id: string;
@@ -38,19 +39,36 @@ export default function CoachApp({
   const [showAccount, setShowAccount] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      const { data } = await supabase
-        .from("coach_athlete_links")
-        .select("athlete_id, profiles!coach_athlete_links_athlete_id_fkey(id, first_name, last_name)")
-        .eq("coach_id", profile.id)
-        .eq("status", "active");
-      const list = (data ?? []).map((r: any) => r.profiles).filter(Boolean) as AthleteLite[];
-      setAthletes(list);
-      if (list.length > 0) setAthleteId((cur) => cur ?? list[0].id);
-      setLoaded(true);
-    })();
+  const [focus, setFocus] = useState<{ sessionId: string | null; date: string | null; nonce: number } | null>(null);
+  const [tick, setTick] = useState(0);
+
+  const loadAthletes = useCallback(async () => {
+    const { data } = await supabase
+      .from("coach_athlete_links")
+      .select("athlete_id, profiles!coach_athlete_links_athlete_id_fkey(id, first_name, last_name)")
+      .eq("coach_id", profile.id)
+      .eq("status", "active");
+    const list = (data ?? []).map((r: any) => r.profiles).filter(Boolean) as AthleteLite[];
+    setAthletes(list);
+    setAthleteId((cur) => (cur && list.some((a) => a.id === cur) ? cur : list[0]?.id ?? null));
+    setLoaded(true);
   }, [profile.id]);
+
+  // Lista zawodników ładuje się na starcie i odświeża przy każdym wejściu na stronę „Zawodnicy” (np. po dołączeniu nowej osoby).
+  useEffect(() => { if (view === "athletes") loadAthletes(); }, [view, loadAthletes]);
+
+  function openNotification(n: Notif) {
+    if (n.type === "athlete_joined" || n.type === "relation_ended") {
+      setView("athletes");
+      loadAthletes();
+      return;
+    }
+    if (n.athlete_id) {
+      setAthleteId(n.athlete_id);
+      setView("calendar");
+      setFocus({ sessionId: n.session_id, date: n.link_date, nonce: Date.now() });
+    }
+  }
 
   function openAthlete(id: string) {
     setAthleteId(id);
@@ -66,7 +84,15 @@ export default function CoachApp({
   return (
     <div className="min-h-screen flex flex-col md:flex-row">
       <nav className="md:w-56 md:shrink-0 bg-white border-b md:border-b-0 md:border-r border-line md:min-h-screen p-3 md:p-4 flex md:flex-col gap-1 items-center md:items-stretch overflow-x-auto">
-        <div className="text-xl font-bold text-brand-600 md:px-3 md:pb-5 pr-3">Firtel</div>
+        <div className="flex items-center justify-between gap-3 md:px-3 md:pb-5 pr-3">
+          <div className="text-xl font-bold text-brand-600">Firtel</div>
+          <NotificationBell
+            userId={profile.id}
+            role="coach"
+            onOpen={openNotification}
+            onNew={() => { loadAthletes(); setTick((t) => t + 1); }}
+          />
+        </div>
         {nav.map((n) => (
           <button
             key={n.key}
@@ -117,6 +143,9 @@ export default function CoachApp({
             athletes={athletes}
             athleteId={athleteId}
             onSelectAthlete={setAthleteId}
+            focus={focus}
+            onFocusDone={() => setFocus(null)}
+            refreshTick={tick}
             onInvite={() => setShowInvite(true)}
             onEnded={(id) => {
               const rest = athletes.filter((a) => a.id !== id);

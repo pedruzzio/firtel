@@ -8,11 +8,12 @@ import { btnGhost, btnPrimary, CommentThread, inputCls, TypeBadge } from "@/comp
 import { EndRelationButton, JoinCoach } from "@/components/Relation";
 import AccountSection from "@/components/Account";
 import { RpeHelp, WelcomeCard } from "@/components/Onboarding";
+import NotificationBell, { Notif } from "@/components/Notifications";
 import { loadCycles, loadPlanIds, loadRange, RangeData } from "@/lib/data";
 import { matchSessions, StravaActivity, Suggestion } from "@/lib/match";
 import {
   addDays, Comment, Cycle, CYCLE_COLORS, cycleAt, DAY_NAMES, EXEC_STYLE, execState,
-  fmtKm, fmtPace, prettyDate, Session, SessionLog, sessionLoad, startOfWeek, toISO,
+  fmtKm, fmtPace, fromISO, prettyDate, Session, SessionLog, sessionLoad, startOfWeek, toISO,
   typeInfo, weekLabel,
 } from "@/lib/workout";
 
@@ -313,6 +314,17 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
     })();
   }, [data.logs, profile.id]);
 
+  function openNotification(n: Notif) {
+    if (n.type === "relation_ended") {
+      setTab("me");
+      return;
+    }
+    reload();
+    setTab("calendar");
+    if (n.link_date) setMonday(startOfWeek(fromISO(n.link_date)));
+    setOpenId(n.session_id);
+  }
+
   function ignoreSuggestion(sessionId: string) {
     const next = Array.from(new Set([...ignored, sessionId]));
     setIgnored(next);
@@ -398,6 +410,10 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
   return (
     <div className="min-h-screen flex flex-col max-w-xl mx-auto">
       <div className="flex-1 px-4 pt-5 pb-28 space-y-4">
+        <div className="flex items-center justify-between">
+          <span className="text-lg font-bold text-brand-600">Firtel</span>
+          <NotificationBell userId={profile.id} role="athlete" onOpen={openNotification} onNew={reload} />
+        </div>
         {!loaded && <p className="text-muted">Ładowanie...</p>}
         {loaded && coachChecked && !coachId && tab !== "me" && (
           <div className="bg-[#FBEBCF] text-[#8A4F05] rounded-xl px-4 py-3 text-sm">

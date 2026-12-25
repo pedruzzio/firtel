@@ -32,7 +32,7 @@ const emptyDraft = (date: string): SessionDraft => ({
 type CycleDraft = { id?: string; name: string; color: CycleColor; start: string; end: string };
 
 export default function CoachCalendar({
-  coachId, athletes, athleteId, onSelectAthlete, onInvite, onEnded,
+  coachId, athletes, athleteId, onSelectAthlete, onInvite, onEnded, focus, onFocusDone, refreshTick,
 }: {
   coachId: string;
   athletes: AthleteLite[];
@@ -40,6 +40,9 @@ export default function CoachCalendar({
   onSelectAthlete: (id: string) => void;
   onInvite: () => void;
   onEnded: (athleteId: string) => void;
+  focus?: { sessionId: string | null; date: string | null; nonce: number } | null;
+  onFocusDone?: () => void;
+  refreshTick?: number;
 }) {
   const todayISO = toISO(new Date());
   const [monday, setMonday] = useState(startOfWeek(new Date()));
@@ -69,6 +72,26 @@ export default function CoachCalendar({
   }, [coachId, athleteId, rangeFrom, rangeTo]);
 
   useEffect(() => { reload(); }, [reload]);
+
+  // Odświeżenie, gdy dzwonek wykryje nowe powiadomienie.
+  useEffect(() => { if (refreshTick) reload(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [refreshTick]);
+
+  // Przejście z powiadomienia: właściwy tydzień i otwarcie treningu, gdy tylko się załaduje.
+  const [pendingOpen, setPendingOpen] = useState<{ id: string; until: number } | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    if (focus.date) setMonday(startOfWeek(fromISO(focus.date)));
+    if (focus.sessionId) setPendingOpen({ id: focus.sessionId, until: Date.now() + 8000 });
+    onFocusDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
+  useEffect(() => {
+    if (!pendingOpen) return;
+    if (Date.now() > pendingOpen.until) { setPendingOpen(null); return; }
+    const s = data.sessions.find((x) => x.id === pendingOpen.id);
+    if (s) { openSession(s); setPendingOpen(null); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingOpen, data.sessions]);
 
   useEffect(() => {
     if (!athleteId) return;
