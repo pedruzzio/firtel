@@ -17,7 +17,7 @@ async function rows(q: PromiseLike<{ data: any; error: any }>) {
 // Surowe dane ze Strava są pominięte (warunki API Strava), zostają wyniki zatwierdzone w dzienniku.
 export async function exportMyData(userId: string): Promise<string> {
   const mine = `coach_id.eq.${userId},athlete_id.eq.${userId}`;
-  const [profile, consents, links, plans, cycles, templates, logs, comments] = await Promise.all([
+  const [profile, consents, links, plans, cycles, templates, logs, comments, athleteProfile, personalBests, coachProfile] = await Promise.all([
     rows(supabase.from("profiles").select("*").eq("id", userId)),
     rows(supabase.from("consents").select("kind, version, accepted_at").eq("user_id", userId)),
     rows(supabase.from("coach_athlete_links").select("*").or(mine)),
@@ -26,6 +26,9 @@ export async function exportMyData(userId: string): Promise<string> {
     rows(supabase.from("workout_templates").select("*").eq("coach_id", userId)),
     rows(supabase.from("session_logs").select("*").eq("athlete_id", userId)),
     rows(supabase.from("session_comments").select("*").eq("author_id", userId)),
+    rows(supabase.from("athlete_profiles").select("*").eq("athlete_id", userId)),
+    rows(supabase.from("personal_bests").select("*").eq("athlete_id", userId)),
+    rows(supabase.from("coach_profiles").select("*").eq("coach_id", userId)),
   ]);
   const planIds = (plans as any[]).map((p) => p.id);
   const sessions = planIds.length
@@ -37,6 +40,9 @@ export async function exportMyData(userId: string): Promise<string> {
       note: "Eksport danych z serwisu Firtel. Surowe dane ze Strava nie są objęte eksportem.",
       profile: profile[0] ?? null,
       consents, links, plans, cycles, templates, sessions,
+      athlete_profile: athleteProfile[0] ?? null,
+      personal_bests: personalBests,
+      coach_profile: coachProfile[0] ?? null,
       session_logs: logs,
       comments_written_by_me: comments,
     },

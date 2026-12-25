@@ -38,6 +38,7 @@ export default function CoachAthletes({
   const [data, setData] = useState<RangeData | null>(null);
   const [cycles, setCycles] = useState<Cycle[]>([]);
   const [settings, setSettings] = useState<PlanSettings>(DEFAULT_SETTINGS);
+  const [goals, setGoals] = useState<Record<string, { name: string | null; date: string }>>({});
 
   useEffect(() => {
     (async () => {
@@ -46,6 +47,10 @@ export default function CoachAthletes({
       setCycles(cy);
       const { data: st } = await supabase.from("coach_settings").select("settings").eq("coach_id", coachId).maybeSingle();
       setSettings(mergeSettings((st as any)?.settings));
+      const { data: gs } = await supabase.from("athlete_profiles").select("athlete_id, goal_name, goal_date").not("goal_date", "is", null);
+      const gm: Record<string, { name: string | null; date: string }> = {};
+      for (const g of (gs ?? []) as any[]) gm[g.athlete_id] = { name: g.goal_name, date: g.goal_date };
+      setGoals(gm);
     })();
   }, [coachId]);
 
@@ -104,7 +109,10 @@ export default function CoachAthletes({
       const nextRace = sessions
         .filter((s) => s.workout_type === "race" && s.session_date >= todayISO)
         .sort((x, y) => x.session_date.localeCompare(y.session_date))[0];
-      const raceDays = nextRace ? Math.round((fromISO(nextRace.session_date).getTime() - fromISO(todayISO).getTime()) / 86400000) : null;
+      const goal = goals[a.id] && goals[a.id].date >= todayISO ? goals[a.id] : null;
+      const raceTitle = goal ? goal.name || "Cel" : nextRace?.title ?? null;
+      const raceDate = goal ? goal.date : nextRace?.session_date ?? null;
+      const raceDays = raceDate ? Math.round((fromISO(raceDate).getTime() - fromISO(todayISO).getTime()) / 86400000) : null;
       const hadPlanLastWeek = sessions.some((s) => s.workout_type !== "rest" && s.session_date >= toISO(addDays(fromISO(todayISO), -7)) && s.session_date < todayISO);
 
       const flags: Flag[] = [];
@@ -122,12 +130,12 @@ export default function CoachAthletes({
 
       return {
         a, dots, planned, done, dueCount: due.length, dueDone, flags, lastText, sinceText, week,
-        raceTitle: nextRace?.title ?? null, raceDays,
+        raceTitle, raceDays,
         hasPlan: weekSessions.length > 0,
         cyc: cycleAt(cycles.filter((c) => c.athlete_id === a.id), todayISO),
       };
     });
-  }, [data, athletes, planMap, cycles, settings, monday, todayISO, weekStartISO, weekEndISO]);
+  }, [data, athletes, planMap, cycles, settings, goals, monday, todayISO, weekStartISO, weekEndISO]);
 
   const totalDue = rows.reduce((n, r) => n + r.dueCount, 0);
   const totalDone = rows.reduce((n, r) => n + r.dueDone, 0);

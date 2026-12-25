@@ -94,6 +94,7 @@ export default function PlanWizard({
   const [cycleName, setCycleName] = useState("");
   const [busy, setBusy] = useState(false);
   const [conflicts, setConflicts] = useState<{ cycles: { name: string; start_date: string; end_date: string }[]; sessions: number } | null>(null);
+  const [availHint, setAvailHint] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ wi: number; di: number; cell: Cell } | null>(null);
   const [showSteps, setShowSteps] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -108,6 +109,24 @@ export default function PlanWizard({
     const diff = Math.floor((fromISO(raceDate).getTime() - startMonday.getTime()) / 86400000);
     return diff < 0 ? 0 : Math.min(24, Math.floor(diff / 7) + 1);
   }, [startMonday, mode, weeksN, raceDate]);
+
+  // Dostępność zadeklarowana przez zawodnika w profilu: podpowiada dni treningowe.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase.from("athlete_profiles").select("available_days, availability_note").eq("athlete_id", athlete.id).maybeSingle();
+      const ad = ((data as any)?.available_days ?? []) as number[];
+      if (cancelled || ad.length === 0) return;
+      const sorted = [...ad].sort();
+      setDays(DAY_NAMES.map((_, i) => sorted.includes(i)));
+      const lng = sorted.includes(6) ? 6 : sorted[sorted.length - 1];
+      setLongDow(lng);
+      const q = suggestQualityDow(sorted, lng);
+      if (q != null) setQualityDow(q);
+      setAvailHint(`Dni treningowe ustawione według dostępności, którą ${athlete.first_name ?? "zawodnik"} podał w profilu: ${sorted.map((d) => DAY_NAMES[d]).join(", ")}${(data as any)?.availability_note ? `. Uwagi: ${(data as any).availability_note}` : ""}.`);
+    })();
+    return () => { cancelled = true; };
+  }, [athlete.id, athlete.first_name]);
 
   // Kolizje z już istniejącymi cyklami i treningami w wybranym okresie.
   const rangeFrom = startMonday && weekCount > 0 ? toISO(startMonday) : null;
@@ -366,6 +385,7 @@ export default function PlanWizard({
 
         {step === 1 && (
           <div className="space-y-4 max-w-xl">
+            {availHint && <p className="text-xs rounded-lg bg-brand-50 text-brand-700 px-3 py-2">{availHint}</p>}
             <div>
               <Label>Dni treningowe</Label>
               <div className="flex gap-1.5 flex-wrap">

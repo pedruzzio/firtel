@@ -5,6 +5,8 @@ import { supabase } from "@/lib/supabaseClient";
 import { btnGhost, btnPrimary, inputCls } from "@/components/shared";
 import { loadPlanIds, loadRange, RangeData } from "@/lib/data";
 import { fmtPaceVal, monthStats, summarize, weekStats } from "@/lib/progress";
+import { AthleteProfileCard } from "@/components/AthleteProfile";
+import { daysUntil, fmtDuration, paceFrom } from "@/lib/profile";
 import { addDays, fmtDate, fmtDay, fmtKm, startOfWeek, toISO } from "@/lib/workout";
 
 const BRAND = "#0E6B5B";
@@ -107,6 +109,7 @@ export default function ProgressView({
   const todayISO = toISO(new Date());
   const [data, setData] = useState<RangeData | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [goal, setGoal] = useState<{ name: string | null; date: string; km: number | null; sec: number | null } | null>(null);
   const [noteText, setNoteText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -117,6 +120,9 @@ export default function ProgressView({
     const from = toISO(addDays(startOfWeek(new Date()), -182));
     const to = toISO(addDays(new Date(), 180));
     setData(await loadRange(Object.keys(planMap), from, to));
+    const { data: g } = await supabase.from("athlete_profiles").select("goal_name, goal_date, goal_distance_km, goal_target_sec").eq("athlete_id", athleteId).maybeSingle();
+    const gg = g as any;
+    setGoal(gg?.goal_date ? { name: gg.goal_name, date: gg.goal_date, km: gg.goal_distance_km, sec: gg.goal_target_sec } : null);
     if (role === "coach" && coachId) {
       const { data: n } = await supabase.from("coach_notes").select("id, body, created_at")
         .eq("coach_id", coachId).eq("athlete_id", athleteId).order("created_at", { ascending: false });
@@ -149,6 +155,14 @@ export default function ProgressView({
   const hasAny = data.sessions.length > 0;
   const wLabels = weeks.map((w) => fmtDay(w.monday));
   const kmDelta = sum.kmDeltaPct;
+  // Cel z profilu zawodnika ma pierwszeństwo przed treningiem „Zawody” z planu.
+  const goalDays = goal ? daysUntil(goal.date, todayISO) : null;
+  const target: { days: number; sub: string } | null = goal && goalDays != null && goalDays >= 0
+    ? {
+        days: goalDays,
+        sub: [goal.name, fmtDate(goal.date), goal.sec ? `cel ${fmtDuration(goal.sec)}${goal.km ? ` (${paceFrom(goal.sec, goal.km)})` : ""}` : null].filter(Boolean).join(", "),
+      }
+    : sum.nextRace ? { days: sum.nextRace.days, sub: `${sum.nextRace.title}, ${fmtDate(sum.nextRace.date)}` } : null;
   const execTone = sum.execPct == null ? undefined : sum.execPct >= 80 ? "#1B5E37" : sum.execPct >= 60 ? "#8A4F05" : "#9C1F18";
 
   return (
@@ -157,6 +171,8 @@ export default function ProgressView({
         <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Postępy{role === "coach" ? `: ${athleteName}` : ""}</h1>
         <p className="text-sm text-muted">Ostatnie 12 tygodni na podstawie planu i wpisanych wyników.</p>
       </header>
+
+      {role === "coach" && coachId && <AthleteProfileCard athleteId={athleteId} coachId={coachId} name={athleteName} />}
 
       {!hasAny && (
         <div className="bg-white border border-line rounded-2xl p-5 text-sm text-muted">
@@ -171,8 +187,8 @@ export default function ProgressView({
           sub="treningi z wpisem do tych, które już minęły" />
         <Tile label="Regularność" value={`${sum.activeWeeks}/${sum.totalWeeks}`}
           sub={`tygodni z treningiem${sum.streak > 1 ? `, passa ${sum.streak}` : ""}`} />
-        <Tile label="Do startu" value={sum.nextRace ? (sum.nextRace.days === 0 ? "dziś" : `${sum.nextRace.days} dni`) : "–"}
-          sub={sum.nextRace ? `${sum.nextRace.title}, ${fmtDate(sum.nextRace.date)}` : "Dodaj w planie trening „Zawody”, a odliczanie pojawi się tutaj"} />
+        <Tile label="Do startu" value={target ? (target.days === 0 ? "dziś" : `${target.days} dni`) : "–"}
+          sub={target ? target.sub : "Ustaw cel w profilu zawodnika albo dodaj w planie trening „Zawody”"} />
       </section>
 
       <section className="bg-white border border-line rounded-2xl p-4">

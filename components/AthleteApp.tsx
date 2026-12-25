@@ -9,6 +9,8 @@ import { EndRelationButton, JoinCoach } from "@/components/Relation";
 import AccountSection from "@/components/Account";
 import { RpeHelp, WelcomeCard } from "@/components/Onboarding";
 import ProgressView from "@/components/ProgressView";
+import { AthleteProfileSection } from "@/components/AthleteProfile";
+import { CoachProfileCard } from "@/components/CoachProfile";
 import AthleteEvents from "@/components/AthleteEvents";
 import NotificationBell, { Notif } from "@/components/Notifications";
 import { loadCycles, loadPlanIds, loadRange, RangeData } from "@/lib/data";
@@ -604,6 +606,8 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
               </div>
             </section>
 
+            <AthleteProfileSection athleteId={profile.id} />
+
             <StravaConnect athleteId={profile.id} />
 
             {coachChecked && (
@@ -612,6 +616,7 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
                 {coachId ? (
                   <>
                     <p className="text-sm text-muted">Twój trener: {coachName}</p>
+                    <CoachProfileCard coachId={coachId} coachName={coachName} />
                     <EndRelationButton
                       coachId={coachId}
                       athleteId={profile.id}

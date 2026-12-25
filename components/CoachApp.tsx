@@ -7,6 +7,7 @@ import CoachCalendar from "@/components/CoachCalendar";
 import CoachLibrary from "@/components/CoachLibrary";
 import CoachEvents from "@/components/CoachEvents";
 import ProgressView from "@/components/ProgressView";
+import CoachProfileEditor from "@/components/CoachProfile";
 import { Modal, btnGhost } from "@/components/shared";
 import AccountSection from "@/components/Account";
 import { WelcomeCard } from "@/components/Onboarding";
@@ -25,7 +26,7 @@ export type AthleteLite = {
   last_name: string | null;
 };
 
-type View = "athletes" | "calendar" | "progress" | "events" | "library";
+type View = "athletes" | "calendar" | "progress" | "events" | "library" | "profile";
 
 export default function CoachApp({
   profile,
@@ -87,6 +88,7 @@ export default function CoachApp({
     { key: "progress", label: "Postępy" },
     { key: "events", label: "Wydarzenia" },
     { key: "library", label: "Biblioteka" },
+    { key: "profile", label: "Mój profil" },
   ];
 
   return (
@@ -187,6 +189,8 @@ export default function CoachApp({
           )
         ) : view === "events" ? (
           <CoachEvents coachId={profile.id} athletes={athletes} />
+        ) : view === "profile" ? (
+          <CoachProfileEditor coachId={profile.id} name={[profile.first_name, profile.last_name].filter(Boolean).join(" ")} />
         ) : (
           <CoachLibrary coachId={profile.id} />
         )}
