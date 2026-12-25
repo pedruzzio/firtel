@@ -8,6 +8,7 @@ import { btnGhost, btnPrimary, CommentThread, inputCls, TypeBadge } from "@/comp
 import { EndRelationButton, JoinCoach } from "@/components/Relation";
 import AccountSection from "@/components/Account";
 import { RpeHelp, WelcomeCard } from "@/components/Onboarding";
+import ProgressView from "@/components/ProgressView";
 import AthleteEvents from "@/components/AthleteEvents";
 import NotificationBell, { Notif } from "@/components/Notifications";
 import { loadCycles, loadPlanIds, loadRange, RangeData } from "@/lib/data";
@@ -20,7 +21,7 @@ import {
 
 export type AthleteProfile = { id: string; first_name: string | null };
 
-type Tab = "today" | "calendar" | "me";
+type Tab = "today" | "calendar" | "progress" | "me";
 
 // ------------------------------------------------------------------
 // Karta treningu z wpisem wyniku
@@ -414,6 +415,7 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
   const tabs: { key: Tab; label: string; icon: React.ReactNode }[] = [
     { key: "today", label: "Dziś", icon: <><circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></> },
     { key: "calendar", label: "Kalendarz", icon: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></> },
+    { key: "progress", label: "Postępy", icon: <><path d="M3 20h18" /><path d="M6 16v-4M11 16V8M16 16v-6M21 16V5" /></> },
     { key: "me", label: "Ja", icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1-5 4-7 8-7s7 2 8 7" /></> },
   ];
 
@@ -562,6 +564,10 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
               );
             })}
           </>
+        )}
+
+        {loaded && tab === "progress" && (
+          <ProgressView role="athlete" athleteId={profile.id} athleteName={profile.first_name ?? "Ja"} />
         )}
 
         {loaded && tab === "me" && (

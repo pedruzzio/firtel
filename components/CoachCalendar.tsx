@@ -36,13 +36,14 @@ const emptyDraft = (date: string): SessionDraft => ({
 type CycleDraft = { id?: string; name: string; color: CycleColor; start: string; end: string };
 
 export default function CoachCalendar({
-  coachId, athletes, athleteId, onSelectAthlete, onInvite, onEnded, focus, onFocusDone, refreshTick,
+  coachId, athletes, athleteId, onSelectAthlete, onInvite, onProgress, onEnded, focus, onFocusDone, refreshTick,
 }: {
   coachId: string;
   athletes: AthleteLite[];
   athleteId: string | null;
   onSelectAthlete: (id: string) => void;
   onInvite: () => void;
+  onProgress?: () => void;
   onEnded: (athleteId: string) => void;
   focus?: { sessionId: string | null; date: string | null; nonce: number } | null;
   onFocusDone?: () => void;
@@ -341,6 +342,7 @@ export default function CoachCalendar({
           <button className={btnGhost} onClick={() => setMonday(startOfWeek(new Date()))}>Dziś</button>
           <button className={btnGhost} disabled={!planId} onClick={() => setShowWeekTools(true)}>Tydzień ▾</button>
           <button className={btnGhost} disabled={!planId} onClick={() => setShowWizard(true)}>Kreator planu</button>
+          {onProgress && <button className={btnGhost} onClick={onProgress}>Postępy</button>}
           {athlete && (
             <EndRelationButton
               coachId={coachId}

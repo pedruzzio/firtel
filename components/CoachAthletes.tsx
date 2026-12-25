@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { AthleteLite } from "@/components/CoachApp";
 import { Avatar, btnGhost, btnPrimary } from "@/components/shared";
+import { supabase } from "@/lib/supabaseClient";
 import { loadCycles, loadPlanIds, loadRange, RangeData } from "@/lib/data";
+import { DEFAULT_SETTINGS, mergeSettings, PlanSettings, summarizeWeek } from "@/lib/planning";
 import {
   addDays, Cycle, CYCLE_COLORS, cycleAt, DAY_NAMES, EXEC_STYLE, execState, fmtKm,
-  fromISO, startOfWeek, toISO, weekLabel,
+  fmtDate, fromISO, startOfWeek, toISO, weekLabel,
 } from "@/lib/workout";
 
 function plural(n: number, one: string, few: string, many: string) {
@@ -35,19 +37,22 @@ export default function CoachAthletes({
   const [planMap, setPlanMap] = useState<Record<string, string>>({});
   const [data, setData] = useState<RangeData | null>(null);
   const [cycles, setCycles] = useState<Cycle[]>([]);
+  const [settings, setSettings] = useState<PlanSettings>(DEFAULT_SETTINGS);
 
   useEffect(() => {
     (async () => {
       const [pm, cy] = await Promise.all([loadPlanIds({ coachId }), loadCycles({ coachId })]);
       setPlanMap(pm);
       setCycles(cy);
+      const { data: st } = await supabase.from("coach_settings").select("settings").eq("coach_id", coachId).maybeSingle();
+      setSettings(mergeSettings((st as any)?.settings));
     })();
   }, [coachId]);
 
   useEffect(() => {
     (async () => {
       const planIds = Object.keys(planMap);
-      const d = await loadRange(planIds, toISO(addDays(monday, -7)), toISO(addDays(monday, 6)));
+      const d = await loadRange(planIds, toISO(addDays(monday, -35)), toISO(addDays(monday, 120)));
       setData(d);
     })();
   }, [planMap, monday]);
@@ -85,7 +90,7 @@ export default function CoachAthletes({
         .filter(Boolean)
         .sort((x, y) => y.created_at.localeCompare(x.created_at));
       const last = logs[0];
-      let lastText = "Brak wpisów w ostatnich 2 tygodniach";
+      let lastText = "Brak wpisów w ostatnich 5 tygodniach";
       if (last) {
         const parts: string[] = [];
         if (last.status === "skipped") parts.push("Nie wyszło");
@@ -93,8 +98,17 @@ export default function CoachAthletes({
         if (last.comment) parts.push(`„${last.comment}”`);
         lastText = parts.join(" · ") || "Zrobione";
       }
+      const daysSince = last ? Math.floor((Date.now() - new Date(last.created_at).getTime()) / 86400000) : null;
+      const sinceText = daysSince == null ? "" : daysSince === 0 ? "dziś" : daysSince === 1 ? "wczoraj" : `${daysSince} dni temu`;
+      const week = summarizeWeek(sessions, data.logs, monday, settings);
+      const nextRace = sessions
+        .filter((s) => s.workout_type === "race" && s.session_date >= todayISO)
+        .sort((x, y) => x.session_date.localeCompare(y.session_date))[0];
+      const raceDays = nextRace ? Math.round((fromISO(nextRace.session_date).getTime() - fromISO(todayISO).getTime()) / 86400000) : null;
+      const hadPlanLastWeek = sessions.some((s) => s.workout_type !== "rest" && s.session_date >= toISO(addDays(fromISO(todayISO), -7)) && s.session_date < todayISO);
 
       const flags: Flag[] = [];
+      if (hadPlanLastWeek && (daysSince == null || daysSince >= 7)) flags.push({ text: daysSince == null ? "Brak wpisów" : `${daysSince} dni bez wpisu`, tone: "amber" });
       if (missed >= 2) flags.push({ text: `${missed} ${plural(missed, "trening", "treningi", "treningów")} bez wpisu`, tone: "red" });
       else if (missed === 1) flags.push({ text: "1 trening bez wpisu", tone: "amber" });
       const recent = last && Date.now() - new Date(last.created_at).getTime() < 7 * 86400000;
@@ -107,18 +121,22 @@ export default function CoachAthletes({
       if (newComment) flags.push({ text: "Nowy komentarz", tone: "teal" });
 
       return {
-        a, dots, planned, done, dueCount: due.length, dueDone, flags, lastText,
+        a, dots, planned, done, dueCount: due.length, dueDone, flags, lastText, sinceText, week,
+        raceTitle: nextRace?.title ?? null, raceDays,
         hasPlan: weekSessions.length > 0,
         cyc: cycleAt(cycles.filter((c) => c.athlete_id === a.id), todayISO),
       };
     });
-  }, [data, athletes, planMap, cycles, monday, todayISO, weekStartISO, weekEndISO]);
+  }, [data, athletes, planMap, cycles, settings, monday, todayISO, weekStartISO, weekEndISO]);
 
   const totalDue = rows.reduce((n, r) => n + r.dueCount, 0);
   const totalDone = rows.reduce((n, r) => n + r.dueDone, 0);
   const pct = totalDue > 0 ? Math.round((totalDone / totalDue) * 100) : null;
   const needAttention = rows.filter((r) => r.flags.some((f) => f.tone !== "teal")).length;
-  const newComments = rows.filter((r) => r.flags.some((f) => f.tone === "teal")).length;
+  const totalPlanned = rows.reduce((n, r) => n + r.planned, 0);
+  const totalKm = rows.reduce((n, r) => n + r.done, 0);
+  const loadWarn = rows.filter((r) => r.week.warn).length;
+  const soonest = rows.filter((r) => r.raceDays != null).sort((x, y) => (x.raceDays as number) - (y.raceDays as number))[0];
 
   if (athletes.length === 0) {
     return (
@@ -150,7 +168,12 @@ export default function CoachAthletes({
         </div>
       </header>
 
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <section className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="bg-white border border-line rounded-2xl p-4">
+          <div className="text-sm text-muted">Km w tym tygodniu</div>
+          <div className="text-3xl font-bold mt-1">{fmtKm(totalKm)}</div>
+          <div className="text-xs text-muted mt-1">{totalPlanned > 0 ? `z ${fmtKm(totalPlanned)} w planie` : "brak planu"}</div>
+        </div>
         <div className="bg-white border border-line rounded-2xl p-4">
           <div className="text-sm text-muted">Wykonanie planu do dziś</div>
           <div className="text-3xl font-bold mt-1">{pct == null ? "–" : `${pct}%`}</div>
@@ -160,20 +183,27 @@ export default function CoachAthletes({
           <div className="text-3xl font-bold mt-1" style={{ color: needAttention ? "#B3261E" : undefined }}>{needAttention}</div>
         </div>
         <div className="bg-white border border-line rounded-2xl p-4">
-          <div className="text-sm text-muted">Nowe komentarze (48 h)</div>
-          <div className="text-3xl font-bold mt-1">{newComments}</div>
+          <div className="text-sm text-muted">Skok obciążenia</div>
+          <div className="text-3xl font-bold mt-1" style={{ color: loadWarn ? "#8A4F05" : undefined }}>{loadWarn}</div>
+          <div className="text-xs text-muted mt-1">powyżej progu wobec średniej 4 tyg.</div>
+        </div>
+        <div className="bg-white border border-line rounded-2xl p-4 col-span-2 lg:col-span-1">
+          <div className="text-sm text-muted">Najbliższy start</div>
+          <div className="text-3xl font-bold mt-1">{soonest ? (soonest.raceDays === 0 ? "dziś" : `${soonest.raceDays} dni`) : "–"}</div>
+          <div className="text-xs text-muted mt-1 truncate">{soonest ? `${soonest.a.first_name}: ${soonest.raceTitle}` : "brak zawodów w planach"}</div>
         </div>
       </section>
 
       <section className="bg-white border border-line rounded-2xl overflow-x-auto">
-        <div className="min-w-[820px]">
-          <div className="grid grid-cols-[1.3fr_1fr_190px_140px_1.5fr] gap-4 px-5 py-3 text-xs font-semibold text-muted uppercase tracking-wide">
+        <div className="min-w-[960px]">
+          <div className="grid grid-cols-[1.3fr_1fr_190px_140px_110px_1.5fr] gap-4 px-5 py-3 text-xs font-semibold text-muted uppercase tracking-wide">
             <div>Zawodnik</div>
             <div>Cykl</div>
             <div className="flex justify-between w-[164px]">
               {DAY_NAMES.map((d) => <span key={d}>{d}</span>)}
             </div>
             <div>Kilometry</div>
+            <div>Obciążenie</div>
             <div>Ostatni wpis</div>
           </div>
           {!data && <div className="px-5 py-6 text-muted text-sm">Ładowanie...</div>}
@@ -184,7 +214,7 @@ export default function CoachAthletes({
               <button
                 key={r.a.id}
                 onClick={() => onOpen(r.a.id)}
-                className="w-full text-left grid grid-cols-[1.3fr_1fr_190px_140px_1.5fr] gap-4 px-5 py-4 border-t border-[#ECEBE5] items-center hover:bg-paper"
+                className="w-full text-left grid grid-cols-[1.3fr_1fr_190px_140px_110px_1.5fr] gap-4 px-5 py-4 border-t border-[#ECEBE5] items-center hover:bg-paper"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar first={r.a.first_name} last={r.a.last_name} />
@@ -234,7 +264,18 @@ export default function CoachAthletes({
                     <div className="h-1.5 rounded bg-brand-600" style={{ width: `${w}%` }} />
                   </div>
                 </div>
-                <div className="text-sm text-[#3A4540] min-w-0 truncate">{r.lastText}</div>
+                <div className="text-sm" title="Obciążenie planowane (czas × RPE) wobec średniej z 4 poprzednich tygodni">
+                  {r.week.loadDeltaPct == null ? <span className="text-muted">–</span> : (
+                    <span className="font-semibold" style={{ color: r.week.warn ? "#8A4F05" : "#3A4540" }}>
+                      {r.week.loadDeltaPct >= 0 ? "+" : ""}{r.week.loadDeltaPct}%{r.week.warn ? " ⚠" : ""}
+                    </span>
+                  )}
+                  {r.raceDays != null && <div className="text-xs text-muted">Start za {r.raceDays} dni</div>}
+                </div>
+                <div className="text-sm text-[#3A4540] min-w-0">
+                  {r.sinceText && <div className="text-xs text-muted">{r.sinceText}</div>}
+                  <div className="truncate">{r.lastText}</div>
+                </div>
               </button>
             );
           })}

@@ -6,6 +6,7 @@ import CoachAthletes from "@/components/CoachAthletes";
 import CoachCalendar from "@/components/CoachCalendar";
 import CoachLibrary from "@/components/CoachLibrary";
 import CoachEvents from "@/components/CoachEvents";
+import ProgressView from "@/components/ProgressView";
 import { Modal, btnGhost } from "@/components/shared";
 import AccountSection from "@/components/Account";
 import { WelcomeCard } from "@/components/Onboarding";
@@ -24,7 +25,7 @@ export type AthleteLite = {
   last_name: string | null;
 };
 
-type View = "athletes" | "calendar" | "events" | "library";
+type View = "athletes" | "calendar" | "progress" | "events" | "library";
 
 export default function CoachApp({
   profile,
@@ -83,6 +84,7 @@ export default function CoachApp({
   const nav: { key: View; label: string }[] = [
     { key: "athletes", label: "Zawodnicy" },
     { key: "calendar", label: "Kalendarz" },
+    { key: "progress", label: "Postępy" },
     { key: "events", label: "Wydarzenia" },
     { key: "library", label: "Biblioteka" },
   ];
@@ -153,6 +155,7 @@ export default function CoachApp({
             onFocusDone={() => setFocus(null)}
             refreshTick={tick}
             onInvite={() => setShowInvite(true)}
+            onProgress={() => setView("progress")}
             onEnded={(id) => {
               const rest = athletes.filter((a) => a.id !== id);
               setAthletes(rest);
@@ -160,6 +163,28 @@ export default function CoachApp({
               if (rest.length === 0) setView("athletes");
             }}
           />
+        ) : view === "progress" ? (
+          athletes.length === 0 ? (
+            <p className="text-muted">Gdy ktoś do Ciebie dołączy, zobaczysz tu jego postępy.</p>
+          ) : (
+            <div className="space-y-4">
+              <select
+                aria-label="Zawodnik"
+                className="w-full max-w-xs bg-white border border-[#D5D3CA] rounded-lg px-3 py-2.5 text-sm font-semibold"
+                value={athleteId ?? athletes[0].id}
+                onChange={(e) => setAthleteId(e.target.value)}
+              >
+                {athletes.map((a) => <option key={a.id} value={a.id}>{[a.first_name, a.last_name].filter(Boolean).join(" ")}</option>)}
+              </select>
+              {(() => {
+                const cur = athletes.find((a) => a.id === athleteId) ?? athletes[0];
+                return (
+                  <ProgressView key={cur.id} role="coach" coachId={profile.id} athleteId={cur.id}
+                    athleteName={[cur.first_name, cur.last_name].filter(Boolean).join(" ")} />
+                );
+              })()}
+            </div>
+          )
         ) : view === "events" ? (
           <CoachEvents coachId={profile.id} athletes={athletes} />
         ) : (
