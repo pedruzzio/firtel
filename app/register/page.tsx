@@ -4,12 +4,16 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
+import { LEGAL_VERSION } from "@/lib/legal";
 
 export default function RegisterPage() {
   const router = useRouter();
   const [role, setRole] = useState<"coach" | "athlete">("athlete");
   const [coachCode, setCoachCode] = useState("");
   const [testerCode, setTesterCode] = useState("");
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [acceptHealth, setAcceptHealth] = useState(false);
+  const [acceptPledge, setAcceptPledge] = useState(false);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -30,9 +34,21 @@ export default function RegisterPage() {
       return;
     }
 
+    if (!acceptTerms) {
+      setError("Zaakceptuj Regulamin i zapoznaj się z Polityką prywatności.");
+      return;
+    }
+    if (role === "athlete" && !acceptHealth) {
+      setError("Bez zgody na przetwarzanie danych treningowych nie możemy założyć konta zawodnika.");
+      return;
+    }
+    if (role === "coach" && !acceptPledge) {
+      setError("Potwierdź oświadczenie trenera dotyczące danych zawodników.");
+      return;
+    }
+
     setLoading(true);
 
-    let coachId: string | null = null;
 
     // Dla zawodnika: najpierw sprawdzamy, czy kod zaproszenia istnieje.
     if (role === "athlete") {
@@ -48,7 +64,6 @@ export default function RegisterPage() {
         setError("Nie znaleziono trenera z takim kodem zaproszenia. Sprawdź kod i spróbuj ponownie.");
         return;
       }
-      coachId = coachProfile.id;
     }
 
     // Dla trenera: kod testera sprawdzamy ZANIM założymy konto (żeby nie zostawiać kont bez profilu).
@@ -63,53 +78,35 @@ export default function RegisterPage() {
       }
     }
 
+    // Konto, profil i (dla zawodnika) powiązanie z trenerem tworzy baza w jednej transakcji.
+    // Jeśli coś jest nie tak, konto w ogóle nie powstaje.
     const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
+      options: {
+        data: {
+          role,
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          tester_code: role === "coach" ? testerCode.trim() : undefined,
+          coach_code: role === "athlete" ? coachCode.trim() : undefined,
+          accept_terms: acceptTerms,
+          accept_health: role === "athlete" ? acceptHealth : undefined,
+          accept_pledge: role === "coach" ? acceptPledge : undefined,
+          terms_version: LEGAL_VERSION,
+        },
+      },
     });
 
     if (signUpError || !signUpData.user) {
       setLoading(false);
-      setError(signUpError?.message ?? "Nie udało się utworzyć konta.");
+      const msg = signUpError?.message ?? "";
+      setError(
+        msg.includes("Database error")
+          ? "Nie udało się założyć konta. Sprawdź kod i spróbuj ponownie."
+          : msg || "Nie udało się utworzyć konta."
+      );
       return;
-    }
-
-    const userId = signUpData.user.id;
-
-    if (role === "coach") {
-      const { error: coachError } = await supabase.rpc("register_coach", {
-        p_code: testerCode.trim(),
-        p_first: firstName,
-        p_last: lastName,
-      });
-      if (coachError) {
-        setLoading(false);
-        setError("Konto utworzone, ale rejestracja trenera nie powiodła się: " + coachError.message);
-        return;
-      }
-    } else {
-      const { error: profileError } = await supabase.from("profiles").insert({
-        id: userId,
-        first_name: firstName,
-        last_name: lastName,
-        role: "athlete",
-      });
-      if (profileError) {
-        setLoading(false);
-        setError("Konto utworzone, ale profil nie zapisał się: " + profileError.message);
-        return;
-      }
-
-      const { error: linkError } = await supabase.from("coach_athlete_links").insert({
-        coach_id: coachId,
-        athlete_id: userId,
-        status: "active",
-      });
-      if (linkError) {
-        setLoading(false);
-        setError("Profil zapisany, ale połączenie z trenerem nie powiodło się: " + linkError.message);
-        return;
-      }
     }
 
     setLoading(false);
@@ -236,6 +233,32 @@ export default function RegisterPage() {
           onChange={(e) => setPassword(e.target.value)}
           className="w-full mb-6 px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500"
         />
+
+        <div className="space-y-2 mb-6 text-sm text-slate-700">
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} className="mt-1" />
+            <span>
+              Akceptuję <Link href="/regulamin" target="_blank" className="text-brand-600 font-medium underline">Regulamin</Link> i zapoznałem/am się z{" "}
+              <Link href="/prywatnosc" target="_blank" className="text-brand-600 font-medium underline">Polityką prywatności</Link>.
+            </span>
+          </label>
+          {role === "athlete" && (
+            <label className="flex items-start gap-2">
+              <input type="checkbox" checked={acceptHealth} onChange={(e) => setAcceptHealth(e.target.checked)} className="mt-1" />
+              <span>
+                Wyrażam zgodę na przetwarzanie moich danych treningowych (m.in. tętno, obciążenie, notatki o samopoczuciu), które mogą dotyczyć zdrowia, w celu prowadzenia dziennika treningowego i udostępnienia ich mojemu trenerowi. Zgodę mogę wycofać, usuwając konto.
+              </span>
+            </label>
+          )}
+          {role === "coach" && (
+            <label className="flex items-start gap-2">
+              <input type="checkbox" checked={acceptPledge} onChange={(e) => setAcceptPledge(e.target.checked)} className="mt-1" />
+              <span>
+                Oświadczam, że dane zawodników będę wykorzystywać wyłącznie do prowadzenia ich treningów i nie będę ich udostępniać osobom trzecim.
+              </span>
+            </label>
+          )}
+        </div>
 
         <button
           type="submit"

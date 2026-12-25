@@ -6,6 +6,7 @@ import CoachAthletes from "@/components/CoachAthletes";
 import CoachCalendar from "@/components/CoachCalendar";
 import CoachLibrary from "@/components/CoachLibrary";
 import { Modal, btnGhost } from "@/components/shared";
+import AccountSection from "@/components/Account";
 
 export type CoachProfile = {
   id: string;
@@ -33,6 +34,7 @@ export default function CoachApp({
   const [athletes, setAthletes] = useState<AthleteLite[]>([]);
   const [athleteId, setAthleteId] = useState<string | null>(null);
   const [showInvite, setShowInvite] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -85,6 +87,9 @@ export default function CoachApp({
         <div className="hidden md:block px-3 pt-3 text-sm text-muted">
           {profile.first_name} · trener
         </div>
+        <button onClick={() => setShowAccount(true)} className="px-3 py-2 text-sm text-muted hover:text-ink whitespace-nowrap">
+          Konto i dane
+        </button>
         <button onClick={onLogout} className="px-3 py-2 text-sm text-muted hover:text-ink whitespace-nowrap">
           Wyloguj się
         </button>
@@ -118,6 +123,12 @@ export default function CoachApp({
           <CoachLibrary coachId={profile.id} />
         )}
       </main>
+
+      {showAccount && (
+        <Modal title="Konto i dane" onClose={() => setShowAccount(false)}>
+          <AccountSection />
+        </Modal>
+      )}
 
       {showInvite && (
         <Modal title="Zaproś zawodnika" onClose={() => setShowInvite(false)}>

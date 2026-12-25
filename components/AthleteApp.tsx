@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabaseClient";
 import StravaConnect from "@/components/StravaConnect";
 import { btnGhost, btnPrimary, CommentThread, inputCls, TypeBadge } from "@/components/shared";
 import { EndRelationButton, JoinCoach } from "@/components/Relation";
+import AccountSection from "@/components/Account";
 import { loadCycles, loadPlanIds, loadRange, RangeData } from "@/lib/data";
 import { matchSessions, StravaActivity, Suggestion } from "@/lib/match";
 import {
@@ -590,6 +591,8 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
                 )}
               </section>
             )}
+
+            <AccountSection />
 
             <button onClick={onLogout} className={`${btnGhost} w-full`}>Wyloguj się</button>
           </>

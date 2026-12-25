@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { LEGAL_VERSION } from "@/lib/legal";
 
 type Activity = {
   id: string;
@@ -16,6 +17,8 @@ export default function StravaConnect({ athleteId }: { athleteId: string }) {
   const [syncing, setSyncing] = useState(false);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [showConsent, setShowConsent] = useState(false);
 
   useEffect(() => {
     checkConnection();
@@ -57,6 +60,14 @@ export default function StravaConnect({ athleteId }: { athleteId: string }) {
       data: { session },
     } = await supabase.auth.getSession();
     if (!session) return;
+
+    const { error: consentError } = await supabase
+      .from("consents")
+      .insert({ user_id: session.user.id, kind: "strava", version: LEGAL_VERSION });
+    if (consentError) {
+      setMessage("Nie udało się zapisać zgody: " + consentError.message);
+      return;
+    }
 
     const clientId = process.env.NEXT_PUBLIC_STRAVA_CLIENT_ID;
     const redirectUri = `${window.location.origin}/api/strava/callback`;
@@ -111,13 +122,31 @@ export default function StravaConnect({ athleteId }: { athleteId: string }) {
           </button>
         ) : (
           <button
-            onClick={connect}
+            onClick={() => setShowConsent((v) => !v)}
             className="px-3 py-1.5 text-sm rounded-lg bg-orange-600 text-white font-medium hover:bg-orange-700"
           >
             Połącz ze Stravą
           </button>
         )}
       </div>
+
+      {!connected && showConsent && (
+        <div className="mt-3 space-y-2 text-sm text-slate-700">
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1" />
+            <span>
+              Zgadzam się, aby Firtel pobierał moje aktywności ze Strava (tylko odczyt) i pokazywał je mnie oraz mojemu trenerowi w celu porównania planu z wykonaniem. Połączenie mogę w każdej chwili odłączyć w ustawieniach Strava.
+            </span>
+          </label>
+          <button
+            onClick={connect}
+            disabled={!consent}
+            className="px-3 py-1.5 text-sm rounded-lg bg-orange-600 text-white font-medium hover:bg-orange-700 disabled:opacity-50"
+          >
+            Przejdź do Strava
+          </button>
+        </div>
+      )}
 
       {message && <p className="text-sm text-slate-600 mt-2">{message}</p>}
 

@@ -23,6 +23,11 @@ export default function Home() {
             Załóż konto
           </Link>
         </div>
+        <p className="mt-10 text-xs text-slate-500">
+          <Link href="/regulamin" className="underline">Regulamin</Link>
+          {" · "}
+          <Link href="/prywatnosc" className="underline">Polityka prywatności</Link>
+        </p>
       </div>
     </main>
   );
