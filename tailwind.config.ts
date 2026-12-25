@@ -7,14 +7,21 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["Inter", "system-ui", "sans-serif"],
+      },
       colors: {
         brand: {
-          50: "#eef2ff",
-          100: "#e0e7ff",
-          500: "#4f46e5",
-          600: "#4338ca",
-          700: "#3730a3",
+          50: "#E1EFEA",
+          100: "#CBE4DC",
+          500: "#1A8A74",
+          600: "#0E6B5B",
+          700: "#0B5A4C",
         },
+        paper: "#F5F4EF",
+        ink: "#1C2321",
+        muted: "#5E6A65",
+        line: "#E4E2DA",
       },
     },
   },

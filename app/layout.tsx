@@ -1,9 +1,14 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Firtel — portal drużyny biegowej",
-  description: "Plany treningowe, wyniki i komunikacja w jednym miejscu.",
+  title: "Firtel — plany treningowe",
+  description: "Plan, wykonanie i rozmowa trenera z zawodnikiem w jednym miejscu.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({
@@ -13,6 +18,13 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pl">
+      <head>
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+          rel="stylesheet"
+        />
+      </head>
       <body>{children}</body>
     </html>
   );

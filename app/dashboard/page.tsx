@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
-import CoachDashboard from "@/components/CoachDashboard";
-import AthleteDashboard from "@/components/AthleteDashboard";
+import CoachApp from "@/components/CoachApp";
+import AthleteApp from "@/components/AthleteApp";
 
 type Profile = {
   id: string;
@@ -65,30 +65,9 @@ export default function DashboardPage() {
     );
   }
 
-  return (
-    <main className="min-h-screen px-4 py-8">
-      <div className="max-w-4xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-2xl font-semibold text-slate-900">Firtel</h1>
-            <p className="text-sm text-slate-500">
-              Cześć, {profile.first_name} ({profile.role === "coach" ? "trener" : "zawodnik"})
-            </p>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="text-sm text-slate-600 hover:text-slate-900"
-          >
-            Wyloguj się
-          </button>
-        </div>
-
-        {profile.role === "coach" ? (
-          <CoachDashboard profile={profile} />
-        ) : (
-          <AthleteDashboard profile={profile} />
-        )}
-      </div>
-    </main>
+  return profile.role === "coach" ? (
+    <CoachApp profile={profile} onLogout={handleLogout} />
+  ) : (
+    <AthleteApp profile={profile} onLogout={handleLogout} />
   );
 }

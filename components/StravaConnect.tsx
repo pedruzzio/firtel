@@ -98,7 +98,7 @@ export default function StravaConnect({ athleteId }: { athleteId: string }) {
   if (connected === null) return null;
 
   return (
-    <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+    <div className="bg-white p-4 rounded-2xl border border-line">
       <div className="flex items-center justify-between">
         <h2 className="font-medium text-slate-900">Strava</h2>
         {connected ? (

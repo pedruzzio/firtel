@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
-const STRAVA_CLIENT_ID = process.env.STRAVA_CLIENT_ID as string;
+const STRAVA_CLIENT_ID = (process.env.STRAVA_CLIENT_ID ||
+  process.env.NEXT_PUBLIC_STRAVA_CLIENT_ID) as string;
 const STRAVA_CLIENT_SECRET = process.env.STRAVA_CLIENT_SECRET as string;
 
 type StravaTokenResponse = {
