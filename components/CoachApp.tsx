@@ -107,6 +107,12 @@ export default function CoachApp({
             athleteId={athleteId}
             onSelectAthlete={setAthleteId}
             onInvite={() => setShowInvite(true)}
+            onEnded={(id) => {
+              const rest = athletes.filter((a) => a.id !== id);
+              setAthletes(rest);
+              setAthleteId(rest[0]?.id ?? null);
+              if (rest.length === 0) setView("athletes");
+            }}
           />
         ) : (
           <CoachLibrary coachId={profile.id} />

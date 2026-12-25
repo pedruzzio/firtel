@@ -5,19 +5,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 
-function randomInviteCode(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // bez mylących znaków (0/O, 1/I)
-  let code = "";
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
-}
-
 export default function RegisterPage() {
   const router = useRouter();
   const [role, setRole] = useState<"coach" | "athlete">("athlete");
   const [coachCode, setCoachCode] = useState("");
+  const [testerCode, setTesterCode] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -31,6 +23,10 @@ export default function RegisterPage() {
 
     if (role === "athlete" && coachCode.trim().length !== 6) {
       setError("Podaj poprawny 6-znakowy kod zaproszenia od trenera.");
+      return;
+    }
+    if (role === "coach" && testerCode.trim().length < 6) {
+      setError("Podaj kod testera, który dostałeś od twórcy aplikacji.");
       return;
     }
 
@@ -55,6 +51,18 @@ export default function RegisterPage() {
       coachId = coachProfile.id;
     }
 
+    // Dla trenera: kod testera sprawdzamy ZANIM założymy konto (żeby nie zostawiać kont bez profilu).
+    if (role === "coach") {
+      const { data: ok, error: codeError } = await supabase.rpc("check_coach_code", {
+        p_code: testerCode.trim(),
+      });
+      if (codeError || !ok) {
+        setLoading(false);
+        setError("Nieprawidłowy lub już wykorzystany kod testera.");
+        return;
+      }
+    }
+
     const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
@@ -67,29 +75,16 @@ export default function RegisterPage() {
     }
 
     const userId = signUpData.user.id;
-    let myInviteCode: string | null = null;
 
     if (role === "coach") {
-      // Próbujemy wygenerować unikalny kod zaproszenia (kilka prób na wypadek kolizji).
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const candidate = randomInviteCode();
-        const { error: checkError } = await supabase
-          .from("profiles")
-          .insert({
-            id: userId,
-            first_name: firstName,
-            last_name: lastName,
-            role: "coach",
-            invite_code: candidate,
-          });
-        if (!checkError) {
-          myInviteCode = candidate;
-          break;
-        }
-      }
-      if (!myInviteCode) {
+      const { error: coachError } = await supabase.rpc("register_coach", {
+        p_code: testerCode.trim(),
+        p_first: firstName,
+        p_last: lastName,
+      });
+      if (coachError) {
         setLoading(false);
-        setError("Nie udało się wygenerować kodu zaproszenia. Spróbuj ponownie.");
+        setError("Konto utworzone, ale rejestracja trenera nie powiodła się: " + coachError.message);
         return;
       }
     } else {
@@ -182,10 +177,22 @@ export default function RegisterPage() {
         )}
 
         {role === "coach" && (
-          <p className="text-xs text-slate-500 mb-4">
-            Po założeniu konta dostaniesz swój kod zaproszenia — przekażesz go
-            zawodnikom, żeby mogli się z Tobą połączyć.
-          </p>
+          <>
+            <label className="block text-sm text-slate-700 mb-1">Kod testera</label>
+            <input
+              type="text"
+              required
+              maxLength={8}
+              value={testerCode}
+              onChange={(e) => setTesterCode(e.target.value.toUpperCase())}
+              placeholder="8 znaków"
+              className="w-full mb-4 px-3 py-2 border border-slate-300 rounded-lg uppercase tracking-widest focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+            <p className="text-xs text-slate-500 -mt-3 mb-4">
+              Konta trenerów są na razie tylko dla testerów. Kod dostajesz od twórcy aplikacji.
+              Po założeniu konta dostaniesz własny kod zaproszenia dla zawodników.
+            </p>
+          </>
         )}
 
         <div className="grid grid-cols-2 gap-3 mb-4">

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import StravaConnect from "@/components/StravaConnect";
 import { btnGhost, btnPrimary, CommentThread, inputCls, TypeBadge } from "@/components/shared";
+import { EndRelationButton, JoinCoach } from "@/components/Relation";
 import { loadCycles, loadPlanIds, loadRange, RangeData } from "@/lib/data";
 import { matchSessions, StravaActivity, Suggestion } from "@/lib/match";
 import {
@@ -219,6 +220,8 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
   const [syncing, setSyncing] = useState(false);
   const [ignored, setIgnored] = useState<string[]>([]);
   const [coachName, setCoachName] = useState("Trener");
+  const [coachId, setCoachId] = useState<string | null>(null);
+  const [coachChecked, setCoachChecked] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [monday, setMonday] = useState(startOfWeek(new Date()));
   const [openId, setOpenId] = useState<string | null>(null);
@@ -264,6 +267,18 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
     }
   }, [profile.id, loadActivities]);
 
+  const loadCoach = useCallback(async () => {
+    const { data: l } = await supabase
+      .from("coach_athlete_links")
+      .select("coach_id, profiles!coach_athlete_links_coach_id_fkey(first_name)")
+      .eq("athlete_id", profile.id)
+      .eq("status", "active")
+      .maybeSingle();
+    setCoachId((l as any)?.coach_id ?? null);
+    setCoachName((l as any)?.profiles?.first_name ?? "Trener");
+    setCoachChecked(true);
+  }, [profile.id]);
+
   useEffect(() => {
     reload();
     loadCycles({ athleteId: profile.id }).then(setCycles);
@@ -271,17 +286,8 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
     try {
       setIgnored(JSON.parse(localStorage.getItem(`firtel_ign_${profile.id}`) ?? "[]"));
     } catch { /* ignore */ }
-    supabase
-      .from("coach_athlete_links")
-      .select("profiles!coach_athlete_links_coach_id_fkey(first_name)")
-      .eq("athlete_id", profile.id)
-      .eq("status", "active")
-      .maybeSingle()
-      .then(({ data: l }) => {
-        const n = (l as any)?.profiles?.first_name;
-        if (n) setCoachName(n);
-      });
-  }, [profile.id, reload, loadActivities, autoSync]);
+    loadCoach();
+  }, [profile.id, reload, loadActivities, autoSync, loadCoach]);
 
   // Uzupełnienie przebiegu dla wcześniej zatwierdzonych wpisów ze Stravy (max 5 aktywności naraz).
   useEffect(() => {
@@ -390,6 +396,12 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
     <div className="min-h-screen flex flex-col max-w-xl mx-auto">
       <div className="flex-1 px-4 pt-5 pb-28 space-y-4">
         {!loaded && <p className="text-muted">Ładowanie...</p>}
+        {loaded && coachChecked && !coachId && tab !== "me" && (
+          <div className="bg-[#FBEBCF] text-[#8A4F05] rounded-xl px-4 py-3 text-sm">
+            Nie masz teraz trenera, więc nowe treningi się nie pojawią.{" "}
+            <button className="font-semibold underline" onClick={() => setTab("me")}>Dołącz do trenera</button>
+          </div>
+        )}
 
         {loaded && tab === "today" && (
           <>
@@ -523,7 +535,7 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
           <>
             <header>
               <h1 className="text-2xl font-bold tracking-tight">Ja</h1>
-              <p className="text-muted text-sm">{profile.first_name} · zawodnik · trener: {coachName}</p>
+              <p className="text-muted text-sm">{profile.first_name} · zawodnik · {coachId ? `trener: ${coachName}` : "bez trenera"}</p>
             </header>
 
             <section className="bg-white border border-line rounded-2xl p-4 space-y-3">
@@ -554,6 +566,30 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
             </section>
 
             <StravaConnect athleteId={profile.id} />
+
+            {coachChecked && (
+              <section className="bg-white border border-line rounded-2xl p-4 space-y-3">
+                <div className="font-bold">Trener</div>
+                {coachId ? (
+                  <>
+                    <p className="text-sm text-muted">Twój trener: {coachName}</p>
+                    <EndRelationButton
+                      coachId={coachId}
+                      athleteId={profile.id}
+                      label="Zakończ współpracę z trenerem"
+                      title="Zakończyć współpracę?"
+                      text="Trener przestanie widzieć Twój plan i treningi. Twoja historia zostaje u Ciebie, a później możesz dołączyć do trenera kodem zaproszenia."
+                      onEnded={() => { setCoachId(null); }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm text-muted">Nie masz teraz trenera. Wpisz kod zaproszenia, żeby dołączyć.</p>
+                    <JoinCoach athleteId={profile.id} onJoined={() => { loadCoach(); reload(); }} />
+                  </>
+                )}
+              </section>
+            )}
 
             <button onClick={onLogout} className={`${btnGhost} w-full`}>Wyloguj się</button>
           </>

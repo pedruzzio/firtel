@@ -1,6 +1,7 @@
 "use client";
 
 import ActivityDetails from "@/components/ActivityDetails";
+import { EndRelationButton } from "@/components/Relation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { AthleteLite } from "@/components/CoachApp";
@@ -31,13 +32,14 @@ const emptyDraft = (date: string): SessionDraft => ({
 type CycleDraft = { id?: string; name: string; color: CycleColor; start: string; end: string };
 
 export default function CoachCalendar({
-  coachId, athletes, athleteId, onSelectAthlete, onInvite,
+  coachId, athletes, athleteId, onSelectAthlete, onInvite, onEnded,
 }: {
   coachId: string;
   athletes: AthleteLite[];
   athleteId: string | null;
   onSelectAthlete: (id: string) => void;
   onInvite: () => void;
+  onEnded: (athleteId: string) => void;
 }) {
   const todayISO = toISO(new Date());
   const [monday, setMonday] = useState(startOfWeek(new Date()));
@@ -259,6 +261,17 @@ export default function CoachCalendar({
           <span className="font-semibold text-sm min-w-[150px] text-center">{weekLabel(monday)}</span>
           <button className={btnGhost} aria-label="Następny tydzień" onClick={() => setMonday(addDays(monday, 7))}>›</button>
           <button className={btnGhost} onClick={() => setMonday(startOfWeek(new Date()))}>Dziś</button>
+          {athlete && (
+            <EndRelationButton
+              coachId={coachId}
+              athleteId={athlete.id}
+              label="Zakończ współpracę"
+              title={`Zakończyć współpracę z ${athlete.first_name ?? "zawodnikiem"}?`}
+              text="Przestaniesz widzieć plan i treningi tego zawodnika. Zawodnik zachowa swoją historię i może dołączyć do innego trenera. Tej zmiany nie cofniesz z poziomu aplikacji (zawodnik musi ponownie wpisać Twój kod)."
+              onEnded={() => onEnded(athlete.id)}
+              className="text-xs text-muted hover:text-[#B3261E] px-2"
+            />
+          )}
         </div>
       </header>
 
