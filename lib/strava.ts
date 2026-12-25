@@ -2,6 +2,9 @@ import { createClient } from "@supabase/supabase-js";
 
 const STRAVA_CLIENT_ID = (process.env.STRAVA_CLIENT_ID ||
   process.env.NEXT_PUBLIC_STRAVA_CLIENT_ID) as string;
+// Strava zapowiada nowy adres bazowy (https://api-v3.strava.com) od 4 stycznia 2027.
+// Po tej dacie ustaw w Vercel zmienną STRAVA_API_BASE=https://api-v3.strava.com
+const STRAVA_API_BASE = process.env.STRAVA_API_BASE || "https://www.strava.com/api/v3";
 const STRAVA_CLIENT_SECRET = process.env.STRAVA_CLIENT_SECRET as string;
 
 type StravaTokenResponse = {
@@ -47,7 +50,7 @@ export async function refreshStravaToken(refreshToken: string): Promise<StravaTo
 
 export async function fetchStravaActivities(accessToken: string, perPage = 30) {
   const res = await fetch(
-    `https://www.strava.com/api/v3/athlete/activities?per_page=${perPage}`,
+    `${STRAVA_API_BASE}/athlete/activities?per_page=${perPage}`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (!res.ok) {

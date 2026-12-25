@@ -43,6 +43,10 @@ export type SessionLog = {
   rpe: number | null;
   comment: string | null;
   status: "done" | "partial" | "skipped";
+  source: "manual" | "strava";
+  strava_activity_ids: string[];
+  avg_heartrate: number | null;
+  elevation_gain_m: number | null;
   created_at: string;
 };
 
@@ -171,6 +175,15 @@ export function sessionLoad(log: SessionLog | undefined): number {
 
 export function fmtKm(n: number): string {
   return `${(Math.round(n * 10) / 10).toString().replace(".", ",")} km`;
+}
+
+// Tempo w min/km z dystansu (km) i czasu (min), np. "5:32/km".
+export function fmtPace(km: number | null | undefined, min: number | null | undefined): string | null {
+  if (!km || !min || km <= 0 || min <= 0) return null;
+  const secPerKm = (min * 60) / km;
+  const m = Math.floor(secPerKm / 60);
+  const sec = Math.round(secPerKm % 60);
+  return `${m}:${String(sec === 60 ? 0 : sec).padStart(2, "0")}/km`;
 }
 
 export function fmtDuration(min: number): string {

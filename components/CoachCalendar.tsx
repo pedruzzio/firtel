@@ -9,7 +9,7 @@ import {
 import { ensurePlanId, loadCycles, loadRange, loadTemplates, RangeData } from "@/lib/data";
 import {
   addDays, Comment, Cycle, CycleColor, CYCLE_COLORS, cycleAt, DAY_NAMES, EXEC_STYLE,
-  execState, fmtDuration, fmtKm, fromISO, Session, sessionLoad, startOfWeek, Template,
+  execState, fmtDuration, fmtKm, fmtPace, fromISO, Session, sessionLoad, startOfWeek, Template,
   toISO, typeInfo, WORKOUT_TYPES, WorkoutType, weekLabel, prettyDate,
 } from "@/lib/workout";
 
@@ -497,7 +497,12 @@ export default function CoachCalendar({
                       <>
                         {draftLog.actual_distance_km != null ? ` · ${fmtKm(draftLog.actual_distance_km)}` : ""}
                         {draftLog.actual_duration_minutes ? ` · ${draftLog.actual_duration_minutes} min` : ""}
+                        {fmtPace(draftLog.actual_distance_km, draftLog.actual_duration_minutes)
+                          ? ` · ${fmtPace(draftLog.actual_distance_km, draftLog.actual_duration_minutes)}`
+                          : ""}
+                        {draftLog.avg_heartrate ? ` · tętno ${Math.round(draftLog.avg_heartrate)}` : ""}
                         {draftLog.rpe ? ` · RPE ${draftLog.rpe}/10` : ""}
+                        {draftLog.source === "strava" ? " · ze Stravy" : ""}
                       </>
                     )}
                     {draftLog.comment && <div className="mt-1 text-[#3A4540]">„{draftLog.comment}”</div>}

@@ -5,54 +5,61 @@ import { supabase } from "@/lib/supabaseClient";
 import StravaConnect from "@/components/StravaConnect";
 import { btnGhost, btnPrimary, CommentThread, inputCls, TypeBadge } from "@/components/shared";
 import { loadCycles, loadPlanIds, loadRange, RangeData } from "@/lib/data";
+import { matchSessions, StravaActivity, Suggestion } from "@/lib/match";
 import {
   addDays, Comment, Cycle, CYCLE_COLORS, cycleAt, DAY_NAMES, EXEC_STYLE, execState,
-  fmtDuration, fmtKm, prettyDate, Session, SessionLog, sessionLoad, startOfWeek, toISO,
+  fmtKm, fmtPace, prettyDate, Session, SessionLog, sessionLoad, startOfWeek, toISO,
   typeInfo, weekLabel,
 } from "@/lib/workout";
 
 export type AthleteProfile = { id: string; first_name: string | null };
 
-type Activity = { id: string; activity_date: string; distance_km: number | null; duration_minutes: number | null; activity_type: string | null };
 type Tab = "today" | "calendar" | "me";
 
 // ------------------------------------------------------------------
 // Karta treningu z wpisem wyniku
 // ------------------------------------------------------------------
 function SessionCard({
-  session, log, comments, meId, coachName, activities, todayISO, onChanged, onComment,
+  session, log, comments, meId, coachName, suggestion, todayISO, onChanged, onComment, onIgnore,
 }: {
   session: Session;
   log: SessionLog | undefined;
   comments: Comment[];
   meId: string;
   coachName: string;
-  activities: Activity[];
+  suggestion: Suggestion | undefined;
   todayISO: string;
   onChanged: () => void;
   onComment: (c: Comment) => void;
+  onIgnore: (sessionId: string) => void;
 }) {
+  const sug = !log ? suggestion : undefined;
   const t = typeInfo(session.workout_type);
-  const [status, setStatus] = useState<"done" | "partial" | "skipped">(log?.status ?? "done");
+  const [status, setStatus] = useState<"done" | "partial" | "skipped">(
+    log?.status ?? sug?.draft.status ?? "done"
+  );
   const [distance, setDistance] = useState(
-    log?.actual_distance_km?.toString() ?? session.planned_distance_km?.toString() ?? ""
+    log?.actual_distance_km?.toString() ??
+      sug?.draft.distanceKm?.toString() ??
+      session.planned_distance_km?.toString() ?? ""
   );
   const [duration, setDuration] = useState(
-    log?.actual_duration_minutes?.toString() ?? session.planned_duration_minutes?.toString() ?? ""
+    log?.actual_duration_minutes?.toString() ??
+      sug?.draft.durationMin?.toString() ??
+      session.planned_duration_minutes?.toString() ?? ""
   );
   const [rpe, setRpe] = useState<number | null>(log?.rpe ?? null);
   const [note, setNote] = useState(log?.comment ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const stravaMatch = activities.find((a) => a.activity_date === session.session_date && a.distance_km);
   const isRest = session.workout_type === "rest";
   const state = execState(session, log, todayISO);
 
   async function save() {
     setBusy(true);
     setMsg(null);
-    const payload = {
+    const payload: Record<string, any> = {
       session_id: session.id,
       athlete_id: meId,
       status,
@@ -61,6 +68,12 @@ function SessionCard({
       rpe,
       comment: note.trim() || null,
     };
+    if (sug && status !== "skipped") {
+      payload.source = "strava";
+      payload.strava_activity_ids = sug.draft.activityIds;
+      payload.avg_heartrate = sug.draft.avgHeartrate;
+      payload.elevation_gain_m = sug.draft.elevationGain;
+    }
     const res = log
       ? await supabase.from("session_logs").update(payload).eq("id", log.id)
       : await supabase.from("session_logs").insert(payload);
@@ -99,6 +112,18 @@ function SessionCard({
 
       {!isRest && (
         <div className="border-t border-line p-4 space-y-3">
+          {sug && (
+            <div className="rounded-xl bg-brand-50 px-3 py-2.5 text-sm text-brand-700 space-y-1">
+              <div className="font-semibold">
+                Strava: dopasowano {sug.draft.names.length > 1 ? `${sug.draft.names.length} aktywności` : `„${sug.draft.names[0]}”`}
+                {sug.confidence === "low" ? " (sprawdź, czy to ten trening)" : ""}
+              </div>
+              <div>Dane są już wpisane poniżej. Wybierz RPE i zatwierdź.</div>
+              <button onClick={() => onIgnore(session.id)} className="underline font-semibold">
+                To nie ten trening
+              </button>
+            </div>
+          )}
           <div className="font-bold">Jak poszło?</div>
           <div className="grid grid-cols-3 gap-2">
             {([["done", "Zrobione"], ["partial", "Częściowo"], ["skipped", "Nie wyszło"]] as const).map(([k, label]) => (
@@ -122,17 +147,11 @@ function SessionCard({
                   <input className={inputCls} inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} />
                 </div>
               </div>
-              {stravaMatch && (
-                <button
-                  onClick={() => {
-                    setDistance(stravaMatch.distance_km?.toString() ?? "");
-                    setDuration(stravaMatch.duration_minutes?.toString() ?? "");
-                  }}
-                  className="w-full text-left rounded-xl bg-brand-50 text-brand-700 px-3 py-2 text-sm font-semibold"
-                >
-                  Wstaw dane ze Stravy: {stravaMatch.distance_km ? fmtKm(Number(stravaMatch.distance_km)) : ""}
-                  {stravaMatch.duration_minutes ? ` · ${stravaMatch.duration_minutes} min` : ""}
-                </button>
+              {fmtPace(Number(distance.replace(",", ".")), Number(duration)) && (
+                <p className="text-sm text-muted">
+                  Tempo: {fmtPace(Number(distance.replace(",", ".")), Number(duration))}
+                  {sug?.draft.avgHeartrate ? ` · tętno śr. ${Math.round(sug.draft.avgHeartrate)}` : ""}
+                </p>
               )}
             </>
           )}
@@ -154,7 +173,7 @@ function SessionCard({
           <textarea className={inputCls} rows={2} value={note} onChange={(e) => setNote(e.target.value)}
             placeholder="Notatka dla trenera (opcjonalnie)" />
           <button onClick={save} disabled={busy} className={`${btnPrimary} w-full min-h-[46px]`}>
-            {log ? "Zaktualizuj wynik" : "Zapisz wynik"}
+            {log ? "Zaktualizuj wynik" : sug ? "Zatwierdź wynik" : "Zapisz wynik"}
           </button>
           {msg && <p className="text-sm text-muted">{msg}</p>}
         </div>
@@ -176,7 +195,9 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
   const [tab, setTab] = useState<Tab>("today");
   const [data, setData] = useState<RangeData>({ sessions: [], logs: {}, comments: {} });
   const [cycles, setCycles] = useState<Cycle[]>([]);
-  const [activities, setActivities] = useState<Activity[]>([]);
+  const [activities, setActivities] = useState<StravaActivity[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [ignored, setIgnored] = useState<string[]>([]);
   const [coachName, setCoachName] = useState("Trener");
   const [loaded, setLoaded] = useState(false);
   const [monday, setMonday] = useState(startOfWeek(new Date()));
@@ -189,16 +210,47 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
     setLoaded(true);
   }, [profile.id]);
 
+  const loadActivities = useCallback(async () => {
+    const { data: a } = await supabase
+      .from("strava_activities")
+      .select("id, strava_activity_id, activity_date, distance_km, duration_minutes, activity_type, raw_data")
+      .eq("athlete_id", profile.id)
+      .order("activity_date", { ascending: false })
+      .limit(60);
+    setActivities((a ?? []) as StravaActivity[]);
+  }, [profile.id]);
+
+  // Synchronizacja ze Stravą przy otwarciu aplikacji (nie częściej niż co 10 minut).
+  const autoSync = useCallback(async () => {
+    try {
+      const last = Number(localStorage.getItem(`firtel_sync_${profile.id}`) ?? 0);
+      if (Date.now() - last < 10 * 60 * 1000) return;
+      const { data: conn } = await supabase
+        .from("strava_connections").select("athlete_id").eq("athlete_id", profile.id).maybeSingle();
+      if (!conn) return;
+      const { data: sess } = await supabase.auth.getSession();
+      if (!sess.session) return;
+      setSyncing(true);
+      const res = await fetch("/api/strava/sync", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${sess.session.access_token}` },
+      });
+      if (res.ok) localStorage.setItem(`firtel_sync_${profile.id}`, String(Date.now()));
+      await loadActivities();
+    } catch {
+      /* synchronizacja jest dodatkiem, błąd nie blokuje aplikacji */
+    } finally {
+      setSyncing(false);
+    }
+  }, [profile.id, loadActivities]);
+
   useEffect(() => {
     reload();
     loadCycles({ athleteId: profile.id }).then(setCycles);
-    supabase
-      .from("strava_activities")
-      .select("id, activity_date, distance_km, duration_minutes, activity_type")
-      .eq("athlete_id", profile.id)
-      .order("activity_date", { ascending: false })
-      .limit(40)
-      .then(({ data: a }) => setActivities((a ?? []) as Activity[]));
+    loadActivities().then(() => autoSync());
+    try {
+      setIgnored(JSON.parse(localStorage.getItem(`firtel_ign_${profile.id}`) ?? "[]"));
+    } catch { /* ignore */ }
     supabase
       .from("coach_athlete_links")
       .select("profiles!coach_athlete_links_coach_id_fkey(first_name)")
@@ -209,7 +261,27 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
         const n = (l as any)?.profiles?.first_name;
         if (n) setCoachName(n);
       });
-  }, [profile.id, reload]);
+  }, [profile.id, reload, loadActivities, autoSync]);
+
+  function ignoreSuggestion(sessionId: string) {
+    const next = Array.from(new Set([...ignored, sessionId]));
+    setIgnored(next);
+    try { localStorage.setItem(`firtel_ign_${profile.id}`, JSON.stringify(next)); } catch { /* ignore */ }
+  }
+
+  const { suggestions, extras } = useMemo(
+    () => matchSessions(data.sessions, data.logs, activities, todayISO, toISO(addDays(new Date(), -14))),
+    [data, activities, todayISO]
+  );
+  const sugBySession = useMemo(() => {
+    const m: Record<string, Suggestion> = {};
+    for (const x of suggestions) if (!ignored.includes(x.session.id)) m[x.session.id] = x;
+    return m;
+  }, [suggestions, ignored]);
+
+  const afterSave = useCallback(async () => {
+    await reload();
+  }, [reload]);
 
   function addComment(c: Comment) {
     setData((p) => ({ ...p, comments: { ...p.comments, [c.session_id]: [...(p.comments[c.session_id] ?? []), c] } }));
@@ -217,16 +289,17 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
 
   const card = (s: Session) => (
     <SessionCard
-      key={s.id}
+      key={s.id + (sugBySession[s.id] ? ":s" : "")}
       session={s}
       log={data.logs[s.id]}
       comments={data.comments[s.id] ?? []}
       meId={profile.id}
       coachName={coachName}
-      activities={activities}
+      suggestion={sugBySession[s.id]}
       todayISO={todayISO}
-      onChanged={reload}
+      onChanged={afterSave}
       onComment={addComment}
+      onIgnore={ignoreSuggestion}
     />
   );
 
@@ -234,9 +307,11 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
   const todays = data.sessions.filter((s) => s.session_date === todayISO);
   const todaysTraining = todays.filter((s) => s.workout_type !== "rest");
   const upcoming = data.sessions.find((s) => s.session_date > todayISO && s.workout_type !== "rest");
-  const overdue = data.sessions
-    .filter((s) => s.session_date < todayISO && s.session_date >= toISO(addDays(new Date(), -7)) && s.workout_type !== "rest" && !data.logs[s.id])
+  const pastUnlogged = data.sessions
+    .filter((s) => s.session_date < todayISO && s.session_date >= toISO(addDays(new Date(), -14)) && s.workout_type !== "rest" && !data.logs[s.id])
     .reverse();
+  const pendingStrava = pastUnlogged.filter((s) => sugBySession[s.id]);
+  const overdue = pastUnlogged.filter((s) => !sugBySession[s.id] && s.session_date >= toISO(addDays(new Date(), -7)));
   const activeCycle = cycleAt(cycles, todayISO);
 
   // ---- Kalendarz ----
@@ -294,7 +369,16 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
               </div>
             )}
 
+            {syncing && <p className="text-xs text-muted">Synchronizuję ze Stravą...</p>}
+
             {todaysTraining.map(card)}
+
+            {pendingStrava.length > 0 && (
+              <section className="space-y-2">
+                <h2 className="font-bold">Strava czeka na potwierdzenie ({pendingStrava.length})</h2>
+                {pendingStrava.map(card)}
+              </section>
+            )}
 
             {data.sessions.length > 0 && todaysTraining.length === 0 && (
               <div className="bg-white border border-line rounded-2xl p-5">
@@ -347,12 +431,27 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
                     <span className={`font-bold ${isToday ? "text-brand-600" : ""}`}>{d.name} {d.date.getDate()}</span>
                     {isToday && <span className="text-xs font-semibold text-brand-600">dziś</span>}
                   </div>
-                  {list.length === 0 && <div className="text-sm text-muted pl-1">Wolne</div>}
+                  {list.length === 0 && extras.filter((a) => a.activity_date === d.iso).length === 0 && (
+                    <div className="text-sm text-muted pl-1">Wolne</div>
+                  )}
+                  {extras.filter((a) => a.activity_date === d.iso).map((a) => (
+                    <div key={a.id} className="bg-[#ECEBE5] rounded-xl px-4 py-2.5 text-sm text-[#3A4540]">
+                      <span className="font-semibold">Dodatkowy bieg ze Stravy</span>
+                      <span className="block text-xs">
+                        {a.distance_km ? fmtKm(Number(a.distance_km)) : ""}
+                        {a.duration_minutes ? ` · ${a.duration_minutes} min` : ""}
+                        {fmtPace(Number(a.distance_km), a.duration_minutes) ? ` · ${fmtPace(Number(a.distance_km), a.duration_minutes)}` : ""}
+                      </span>
+                    </div>
+                  ))}
                   {list.map((s) => {
                     const open = openId === s.id;
                     if (open) return card(s);
                     const st = execState(s, data.logs[s.id], todayISO);
-                    const ex = EXEC_STYLE[st];
+                    const pendingSug = !data.logs[s.id] && sugBySession[s.id] && s.session_date <= todayISO;
+                    const ex = pendingSug
+                      ? { bg: "#E1EFEA", fg: "#0B5A4C", dot: "#0E6B5B", label: "Do potwierdzenia" }
+                      : EXEC_STYLE[st];
                     const ti = typeInfo(s.workout_type);
                     return (
                       <button key={s.id} onClick={() => setOpenId(s.id)}
