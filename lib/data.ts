@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { Comment, Cycle, Session, SessionLog, Template } from "@/lib/workout";
 
 const SESSION_COLS =
-  "id, plan_id, session_date, title, description, planned_distance_km, planned_duration_minutes, workout_type";
+  "id, plan_id, session_date, title, description, planned_distance_km, planned_duration_minutes, workout_type, published";
 const LOG_COLS =
   "id, session_id, athlete_id, actual_distance_km, actual_duration_minutes, rpe, comment, status, source, strava_activity_ids, avg_heartrate, elevation_gain_m, created_at";
 const COMMENT_COLS = "id, session_id, author_id, content, created_at";

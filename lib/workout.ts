@@ -32,6 +32,7 @@ export type Session = {
   planned_distance_km: number | null;
   planned_duration_minutes: number | null;
   workout_type: WorkoutType;
+  published?: boolean;
 };
 
 export type SessionLog = {

@@ -9,6 +9,10 @@ import {
   Avatar, btnGhost, btnPrimary, CommentThread, inputCls, Label, Modal,
 } from "@/components/shared";
 import { ensurePlanId, loadCycles, loadRange, loadTemplates, RangeData } from "@/lib/data";
+import { LoadPanel, LoadSettingsModal, WeekToolsModal } from "@/components/WeekTools";
+import PlanWizard from "@/components/PlanWizard";
+import StepsBuilder from "@/components/StepsBuilder";
+import { DEFAULT_SETTINGS, mergeSettings, PlanSettings, summarizeWeek } from "@/lib/planning";
 import {
   addDays, Comment, Cycle, CycleColor, CYCLE_COLORS, cycleAt, DAY_NAMES, EXEC_STYLE,
   execState, fmtDuration, fmtKm, fmtPace, fromISO, rpeLabel, Session, sessionLoad, startOfWeek, Template,
@@ -55,6 +59,13 @@ export default function CoachCalendar({
   const [cycleDraft, setCycleDraft] = useState<CycleDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [unpublished, setUnpublished] = useState<{ id: string; session_date: string }[]>([]);
+  const [settings, setSettings] = useState<PlanSettings>(DEFAULT_SETTINGS);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showWeekTools, setShowWeekTools] = useState(false);
+  const [showWizard, setShowWizard] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const athlete = athletes.find((a) => a.id === athleteId) ?? null;
   const rangeFrom = toISO(addDays(monday, -28));
@@ -69,7 +80,51 @@ export default function CoachCalendar({
       .from("training_plans").select("id").eq("coach_id", coachId).eq("athlete_id", athleteId);
     const ids = (plans ?? []).map((p) => p.id);
     setData(await loadRange(ids, rangeFrom, rangeTo));
+    if (ids.length > 0) {
+      const { data: dr } = await supabase
+        .from("training_sessions").select("id, session_date").in("plan_id", ids).eq("published", false);
+      setUnpublished((dr ?? []) as { id: string; session_date: string }[]);
+    } else {
+      setUnpublished([]);
+    }
   }, [coachId, athleteId, rangeFrom, rangeTo]);
+
+  useEffect(() => {
+    supabase.from("coach_settings").select("settings").eq("coach_id", coachId).maybeSingle()
+      .then(({ data: row }) => setSettings(mergeSettings((row as any)?.settings)));
+  }, [coachId]);
+
+  async function saveSettings(next: PlanSettings) {
+    setSettings(next);
+    await supabase.from("coach_settings").upsert({ coach_id: coachId, settings: next }, { onConflict: "coach_id" });
+  }
+
+  async function publish(ids: string[], what: string) {
+    if (ids.length === 0) return;
+    if (!window.confirm(`Opublikować ${what} (${ids.length})? ${athlete?.first_name ?? "Zawodnik"} zobaczy je od razu i dostanie jedno powiadomienie o zmianach w planie.`)) return;
+    setBusy(true);
+    setError(null);
+    for (let i = 0; i < ids.length; i += 40) {
+      const { error: e } = await supabase.from("training_sessions").update({ published: true }).in("id", ids.slice(i, i + 40));
+      if (e) { setError("Nie udało się opublikować: " + e.message); break; }
+    }
+    setBusy(false);
+    setNotice(`Opublikowano ${ids.length}. ${athlete?.first_name ?? "Zawodnik"} widzi już te treningi.`);
+    setDraft(null);
+    await reload();
+  }
+
+  async function unpublishSession(id: string) {
+    setBusy(true);
+    const { error: e } = await supabase.from("training_sessions").update({ published: false }).eq("id", id);
+    setBusy(false);
+    if (e) { setError("Nie udało się cofnąć publikacji: " + e.message); return; }
+    setNotice("Trening wrócił do szkiców. Zawodnik już go nie widzi.");
+    setDraft(null);
+    await reload();
+  }
+
+  useEffect(() => { if (!draft) setShowSteps(false); }, [draft]);
 
   useEffect(() => { reload(); }, [reload]);
 
@@ -132,7 +187,7 @@ export default function CoachCalendar({
     const { error: e } = await supabase.from("training_sessions").insert({
       plan_id: planId, session_date: iso, title: t.name, description: t.description,
       planned_distance_km: t.distance_km, planned_duration_minutes: t.duration_minutes,
-      workout_type: t.workout_type,
+      workout_type: t.workout_type, published: false,
     });
     if (e) setError("Nie udało się dodać treningu: " + e.message);
     await reload();
@@ -159,7 +214,7 @@ export default function CoachCalendar({
     };
     const res = draft.id
       ? await supabase.from("training_sessions").update(payload).eq("id", draft.id)
-      : await supabase.from("training_sessions").insert({ ...payload, plan_id: planId });
+      : await supabase.from("training_sessions").insert({ ...payload, plan_id: planId, published: false });
     setBusy(false);
     if (res.error) { setError("Nie udało się zapisać: " + res.error.message); return; }
     setDraft(null);
@@ -284,6 +339,8 @@ export default function CoachCalendar({
           <span className="font-semibold text-sm min-w-[150px] text-center">{weekLabel(monday)}</span>
           <button className={btnGhost} aria-label="Następny tydzień" onClick={() => setMonday(addDays(monday, 7))}>›</button>
           <button className={btnGhost} onClick={() => setMonday(startOfWeek(new Date()))}>Dziś</button>
+          <button className={btnGhost} disabled={!planId} onClick={() => setShowWeekTools(true)}>Tydzień ▾</button>
+          <button className={btnGhost} disabled={!planId} onClick={() => setShowWizard(true)}>Kreator planu</button>
           {athlete && (
             <EndRelationButton
               coachId={coachId}
@@ -299,10 +356,35 @@ export default function CoachCalendar({
       </header>
 
       {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
+      {notice && (
+        <div className="text-sm text-[#0B5A4C] bg-brand-50 border border-[#BFDDD3] rounded-lg px-3 py-2 flex items-start justify-between gap-3">
+          <span>{notice}</span>
+          <button onClick={() => setNotice(null)} aria-label="Zamknij komunikat" className="font-bold leading-none px-1">×</button>
+        </div>
+      )}
+      {unpublished.length > 0 && (() => {
+        const weekIds = unpublished.filter((d) => d.session_date >= toISO(monday) && d.session_date <= toISO(addDays(monday, 6))).map((d) => d.id);
+        return (
+          <div className="rounded-xl bg-[#FBEBCF] text-[#8A4F05] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm">
+              <b>Szkice: {unpublished.length}</b>{weekIds.length > 0 ? ` (w tym tygodniu: ${weekIds.length})` : ""}.
+              {" "}{athlete?.first_name ?? "Zawodnik"} ich nie widzi, dopóki ich nie opublikujesz.
+            </span>
+            <span className="flex gap-2">
+              {weekIds.length > 0 && weekIds.length !== unpublished.length && (
+                <button className={btnGhost} disabled={busy} onClick={() => publish(weekIds, "szkice z tego tygodnia")}>Opublikuj tydzień ({weekIds.length})</button>
+              )}
+              <button className={btnPrimary} disabled={busy} onClick={() => publish(unpublished.map((d) => d.id), "wszystkie szkice")}>
+                Opublikuj {weekIds.length === unpublished.length ? "tydzień" : "wszystko"} ({unpublished.length})
+              </button>
+            </span>
+          </div>
+        );
+      })()}
 
       {weekSessions.length === 0 && (
         <div className="bg-white border border-dashed border-[#BDBBB1] rounded-2xl px-5 py-4 text-sm text-muted">
-          Ten tydzień jest jeszcze pusty. Kliknij „+ Dodaj” przy wybranym dniu, wpisz trening albo wybierz gotowy z biblioteki szablonów. Zawodnik zobaczy go od razu.
+          Ten tydzień jest jeszcze pusty. Kliknij „+ Dodaj” przy wybranym dniu, wpisz trening albo wybierz gotowy z biblioteki szablonów. Nowe treningi są szkicem: zawodnik zobaczy je dopiero po kliknięciu „Opublikuj”.
         </div>
       )}
 
@@ -379,10 +461,15 @@ export default function CoachCalendar({
                           draggable
                           onDragStart={(e) => e.dataTransfer.setData("text/plain", JSON.stringify({ kind: "session", id: s.id }))}
                           onClick={() => openSession(s)}
-                          className="w-full text-left bg-white border border-line rounded-lg px-2.5 py-2 min-w-0"
+                          className={`w-full text-left rounded-lg px-2.5 py-2 min-w-0 border ${
+                            s.published === false ? "bg-[#FFFCF2] border-dashed border-[#D9B25C]" : "bg-white border-line"
+                          }`}
                           style={{ boxShadow: `inset 4px 0 0 ${t.color}` }}
                         >
-                          <div className="text-xs font-semibold" style={{ color: t.color }}>{t.label}</div>
+                          <div className="text-xs font-semibold flex items-center justify-between gap-1" style={{ color: t.color }}>
+                            <span>{t.label}</span>
+                            {s.published === false && <span className="text-[10px] font-bold uppercase tracking-wide text-[#8A4F05] bg-[#FBEBCF] rounded px-1.5 py-0.5">Szkic</span>}
+                          </div>
                           <div className="font-semibold text-[15px] leading-tight break-words">{s.title}</div>
                           <div className="text-xs text-muted mt-0.5">
                             {[s.planned_distance_km ? fmtKm(s.planned_distance_km) : null,
@@ -417,17 +504,11 @@ export default function CoachCalendar({
             })}
           </div>
 
-          <div className="bg-white border border-line rounded-xl px-4 py-3 flex flex-wrap gap-x-8 gap-y-2 items-center">
-            <div><div className="text-xs text-muted">Plan tygodnia</div>
-              <div className="font-bold text-lg">{fmtKm(plannedKm)}{plannedMin ? ` · ${fmtDuration(plannedMin)}` : ""}</div></div>
-            <div><div className="text-xs text-muted">Wykonane</div>
-              <div className="font-bold text-lg">{fmtKm(doneKm)}</div></div>
-            <div><div className="text-xs text-muted">Obciążenie (RPE × min)</div>
-              <div className="font-bold text-lg">
-                {thisLoad > 0 ? thisLoad.toLocaleString("pl-PL") : "–"}
-                {avgLoad != null && <span className="font-medium text-muted text-sm"> · średnia 4 tyg. {avgLoad.toLocaleString("pl-PL")}</span>}
-              </div></div>
-          </div>
+          <LoadPanel
+            summary={summarizeWeek(data.sessions, data.logs, monday, settings)}
+            settings={settings}
+            onSettings={() => setShowSettings(true)}
+          />
         </section>
 
         <aside className="flex-[1_1_220px] max-w-full bg-white border border-line rounded-2xl p-4 space-y-3">
@@ -511,7 +592,22 @@ export default function CoachCalendar({
               <Label>Opis dla zawodnika</Label>
               <textarea className={inputCls} rows={3} value={draft.description}
                 onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+              {!showSteps && (
+                <button type="button" className="mt-1.5 text-sm font-semibold text-brand-600" onClick={() => setShowSteps(true)}>
+                  Zbuduj trening z kroków
+                </button>
+              )}
             </div>
+            {showSteps && (
+              <StepsBuilder
+                defaultPace={settings.pace}
+                onClose={() => setShowSteps(false)}
+                onApply={(r) => {
+                  setDraft({ ...draft, description: r.text, distance: String(r.km), duration: String(r.min) });
+                  setShowSteps(false);
+                }}
+              />
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Dystans (km)</Label>
@@ -529,6 +625,17 @@ export default function CoachCalendar({
               <button className={btnGhost} disabled={!draft.title.trim()} onClick={saveAsTemplate}>Zapisz jako szablon</button>
               {draft.id && <button className="px-4 py-2.5 text-sm rounded-lg text-red-700 font-semibold" onClick={deleteSession}>Usuń</button>}
             </div>
+            {draftSession && draftSession.published === false && (
+              <div className="rounded-lg bg-[#FBEBCF] text-[#8A4F05] text-sm px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <span>To jest szkic. Zawodnik go nie widzi.</span>
+                <button className={btnPrimary} disabled={busy} onClick={() => publish([draftSession.id], "ten trening")}>Opublikuj</button>
+              </div>
+            )}
+            {draftSession && draftSession.published !== false && !draftLog && (
+              <button className="text-sm font-semibold text-muted underline" disabled={busy} onClick={() => unpublishSession(draftSession.id)}>
+                Cofnij do szkiców (zawodnik przestanie go widzieć)
+              </button>
+            )}
 
             {draftSession && (
               <div className="border-t border-line pt-3 space-y-3">
@@ -575,6 +682,33 @@ export default function CoachCalendar({
             )}
           </div>
         </Modal>
+      )}
+
+      {showSettings && <LoadSettingsModal settings={settings} onSave={saveSettings} onClose={() => setShowSettings(false)} />}
+      {showWeekTools && planId && (
+        <WeekToolsModal
+          coachId={coachId}
+          planId={planId}
+          monday={monday}
+          sessions={data.sessions}
+          onClose={() => setShowWeekTools(false)}
+          onDone={async (msg) => { setNotice(msg); await reload(); }}
+        />
+      )}
+
+      {showWizard && planId && athlete && (
+        <PlanWizard
+          coachId={coachId}
+          athlete={{ id: athlete.id, first_name: athlete.first_name }}
+          planId={planId}
+          templates={templates}
+          settings={settings}
+          baselineKm={summarizeWeek(data.sessions, data.logs, monday, settings).baselineKm}
+          baselineLoad={summarizeWeek(data.sessions, data.logs, monday, settings).baselineLoad}
+          initialMonday={monday}
+          onClose={() => setShowWizard(false)}
+          onDone={async (msg, first) => { setNotice(msg); setMonday(first); await reload(); }}
+        />
       )}
 
       {cycleDraft && (
