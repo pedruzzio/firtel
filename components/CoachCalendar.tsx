@@ -15,7 +15,7 @@ import StepsBuilder from "@/components/StepsBuilder";
 import { DEFAULT_SETTINGS, mergeSettings, PlanSettings, summarizeWeek } from "@/lib/planning";
 import {
   addDays, Comment, Cycle, CycleColor, CYCLE_COLORS, cycleAt, DAY_NAMES, EXEC_STYLE,
-  execState, fmtDuration, fmtKm, fmtPace, fromISO, rpeLabel, Session, sessionLoad, startOfWeek, Template,
+  execState, fmtDate, fmtTime, fmtDuration, fmtKm, fmtPace, fromISO, rpeLabel, Session, sessionLoad, startOfWeek, Template,
   toISO, typeInfo, WORKOUT_TYPES, WorkoutType, weekLabel, prettyDate,
 } from "@/lib/workout";
 
@@ -419,7 +419,7 @@ export default function CoachCalendar({
                 >
                   {c.name}
                   <span className="block text-xs font-medium opacity-80">
-                    {Math.ceil(days / 7)} tyg. · {c.start_date.slice(5).replace("-", ".")}–{c.end_date.slice(5).replace("-", ".")}
+                    {Math.ceil(days / 7)} tyg. · {fmtDate(c.start_date)}–{fmtDate(c.end_date)}
                   </span>
                 </button>
               );
@@ -469,6 +469,7 @@ export default function CoachCalendar({
                           <div className="text-xs font-semibold flex items-center justify-between gap-1" style={{ color: t.color }}>
                             <span>{t.label}</span>
                             {s.published === false && <span className="text-[10px] font-bold uppercase tracking-wide text-[#8A4F05] bg-[#FBEBCF] rounded px-1.5 py-0.5">Szkic</span>}
+                            {s.group_event_id && <span className="text-[10px] font-bold uppercase tracking-wide text-[#6A3F93] bg-[#EFE6F7] rounded px-1.5 py-0.5">Grupowy{s.start_time ? ` ${fmtTime(s.start_time)}` : ""}</span>}
                           </div>
                           <div className="font-semibold text-[15px] leading-tight break-words">{s.title}</div>
                           <div className="text-xs text-muted mt-0.5">

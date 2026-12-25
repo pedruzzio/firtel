@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { btnGhost, btnPrimary, inputCls, Label } from "@/components/shared";
 import { PlanSettings, plannedLoad } from "@/lib/planning";
+import StepsBuilder from "@/components/StepsBuilder";
 import { autoTitle, buildWeek, qualityForWeek, QualityMode, suggestQualityDow, weeklyVolumes } from "@/lib/wizard";
 import {
-  addDays, DAY_NAMES, fmtKm, fromISO, Session, startOfWeek, Template, toISO, typeInfo, WORKOUT_TYPES, WorkoutType,
+  addDays, DAY_NAMES, fmtDate, fmtDay, fmtKm, fromISO, Session, startOfWeek, Template, toISO, typeInfo, WORKOUT_TYPES, WorkoutType,
 } from "@/lib/workout";
 
 type Cell = {
@@ -92,6 +93,9 @@ export default function PlanWizard({
   const [addCycle, setAddCycle] = useState(false);
   const [cycleName, setCycleName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [conflicts, setConflicts] = useState<{ cycles: { name: string; start_date: string; end_date: string }[]; sessions: number } | null>(null);
+  const [detail, setDetail] = useState<{ wi: number; di: number; cell: Cell } | null>(null);
+  const [showSteps, setShowSteps] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const startMonday = useMemo(() => (start ? startOfWeek(fromISO(start)) : null), [start]);
@@ -104,6 +108,22 @@ export default function PlanWizard({
     const diff = Math.floor((fromISO(raceDate).getTime() - startMonday.getTime()) / 86400000);
     return diff < 0 ? 0 : Math.min(24, Math.floor(diff / 7) + 1);
   }, [startMonday, mode, weeksN, raceDate]);
+
+  // Kolizje z już istniejącymi cyklami i treningami w wybranym okresie.
+  const rangeFrom = startMonday && weekCount > 0 ? toISO(startMonday) : null;
+  const rangeTo = startMonday && weekCount > 0 ? toISO(addDays(startMonday, 7 * weekCount - 1)) : null;
+  useEffect(() => {
+    if (!rangeFrom || !rangeTo) { setConflicts(null); return; }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      const [cy, se] = await Promise.all([
+        supabase.from("training_cycles").select("name, start_date, end_date").eq("athlete_id", athlete.id).lte("start_date", rangeTo).gte("end_date", rangeFrom).order("start_date"),
+        supabase.from("training_sessions").select("id", { count: "exact", head: true }).eq("plan_id", planId).gte("session_date", rangeFrom).lte("session_date", rangeTo),
+      ]);
+      if (!cancelled) setConflicts({ cycles: (cy.data ?? []) as any[], sessions: se.count ?? 0 });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [rangeFrom, rangeTo, athlete.id, planId]);
 
   function validate(s: number): string | null {
     if (s === 0) {
@@ -237,6 +257,19 @@ export default function PlanWizard({
   const maxLoad = Math.max(1, ...stats.map((s) => s.load));
   const maxKm = Math.max(1, ...stats.map((s) => s.km));
 
+  const conflictBanner = conflicts && (conflicts.cycles.length > 0 || conflicts.sessions > 0) && (
+    <div role="alert" className="rounded-xl bg-[#FBEBCF] text-[#8A4F05] text-sm px-3 py-2.5 space-y-1">
+      <div className="font-bold">Uwaga: w tym okresie {athlete.first_name} ma już rozpisane dane</div>
+      {conflicts.cycles.length > 0 && (
+        <div>
+          Cykle: {conflicts.cycles.map((c) => `${c.name} (${fmtDate(c.start_date)}–${fmtDate(c.end_date)})`).join(", ")}.
+        </div>
+      )}
+      {conflicts.sessions > 0 && <div>Treningi: {conflicts.sessions} już zaplanowanych w tym okresie.</div>}
+      <div className="text-xs">To tylko informacja, możesz kontynuować. Nowe treningi dojdą obok istniejących (w kroku „Podgląd” możesz pominąć zajęte dni), a cykle się nie nadpiszą.</div>
+    </div>
+  );
+
   const live = weeks && (
     <aside className="lg:sticky lg:top-0 space-y-3 bg-paper border border-line rounded-xl p-3 self-start">
       <div className="text-sm font-bold">Obciążenie na żywo</div>
@@ -325,8 +358,9 @@ export default function PlanWizard({
               </div>
             )}
             {weekCount > 0 && startMonday && (
-              <p className="text-sm font-semibold">Plan na {weekCount} tyg.: {toISO(startMonday)} – {toISO(addDays(startMonday, 7 * weekCount - 1))}</p>
+              <p className="text-sm font-semibold">Plan na {weekCount} tyg.: {fmtDate(toISO(startMonday))} – {fmtDate(toISO(addDays(startMonday, 7 * weekCount - 1)))}</p>
             )}
+            {conflictBanner}
           </div>
         )}
 
@@ -404,7 +438,7 @@ export default function PlanWizard({
               {weeks.map((w, wi) => (
                 <div key={wi} className="border border-line rounded-xl p-2.5">
                   <div className="text-sm font-bold mb-2">
-                    Tydzień {wi + 1} · {toISO(w.monday).slice(5).replace("-", ".")}
+                    Tydzień {wi + 1} · {fmtDay(toISO(w.monday))}
                     {w.light && <span className="ml-2 text-xs font-semibold text-muted bg-paper rounded px-1.5 py-0.5">lżejszy</span>}
                     <span className="ml-2 text-xs font-medium text-muted">{fmtKm(stats[wi].km)}</span>
                   </div>
@@ -437,12 +471,16 @@ export default function PlanWizard({
                                 aria-label="Kilometry"
                                 onChange={(e) => {
                                   const v = e.target.value.replace(",", ".");
-                                  updateCell(wi, di, { ...c, km: v === "" ? null : Number(v) || 0, title: c.title && templates.find((t) => t.name === c.title) ? c.title : null });
+                                  updateCell(wi, di, { ...c, km: v === "" ? null : Number(v) || 0, title: c.title === autoTitle(c.type, c.km) ? null : c.title });
                                 }}
                               />
                               <span className="text-[11px] text-muted">km</span>
                               <button onClick={() => updateCell(wi, di, null)} aria-label="Usuń trening" className="text-muted hover:text-red-700 px-1">×</button>
                             </div>
+                            <button onClick={() => { setShowSteps(false); setDetail({ wi, di, cell: { ...c } }); }}
+                              className="w-full text-[11px] font-semibold text-brand-600 text-left">
+                              {c.description ? "✎ Szczegóły (opis dodany)" : "＋ Szczegóły i kroki"}
+                            </button>
                           </div>
                         ) : (
                           <button onClick={() => updateCell(wi, di, { type: "easy", km: 5, title: null, description: null, duration: null })}
@@ -461,10 +499,11 @@ export default function PlanWizard({
         {step === 4 && weeks && (
           <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
             <div className="space-y-4 min-w-0">
+              {conflictBanner}
               <div className="rounded-xl border border-line p-4 space-y-1">
                 <div className="font-bold">Podsumowanie</div>
                 <div className="text-sm">{weeks.length} tyg. · {rows.length} treningów · {fmtKm(rows.reduce((a, r) => a + (r.cell.type === "rest" ? 0 : r.cell.km ?? 0), 0))} łącznie</div>
-                <div className="text-sm text-muted">{toISO(weeks[0].monday)} – {toISO(addDays(weeks[weeks.length - 1].monday, 6))}</div>
+                <div className="text-sm text-muted">{fmtDate(toISO(weeks[0].monday))} – {fmtDate(toISO(addDays(weeks[weeks.length - 1].monday, 6)))}</div>
               </div>
               {occupied.size > 0 && (
                 <label className="flex items-start gap-2 text-sm bg-[#FBEBCF] text-[#8A4F05] rounded-lg px-3 py-2 cursor-pointer">
@@ -477,6 +516,9 @@ export default function PlanWizard({
                 <span>Dodaj też cykl na cały ten okres</span>
               </label>
               {addCycle && <input className={inputCls} placeholder="Nazwa cyklu, np. Baza" value={cycleName} onChange={(e) => setCycleName(e.target.value)} />}
+              {addCycle && conflicts && conflicts.cycles.length > 0 && (
+                <p className="text-xs text-[#8A4F05]">Nowy cykl będzie nachodził na: {conflicts.cycles.map((c) => c.name).join(", ")}. Cykle możesz potem poprawić w kalendarzu.</p>
+              )}
               <div className="flex flex-wrap gap-2 pt-1">
                 <button className={btnPrimary} disabled={busy || rows.length === 0} onClick={() => save(true)}>Zapisz i opublikuj</button>
                 <button className={btnGhost} disabled={busy || rows.length === 0} onClick={() => save(false)}>Zapisz jako szkice</button>
@@ -484,6 +526,66 @@ export default function PlanWizard({
               <p className="text-xs text-muted">Publikacja to jedno powiadomienie dla zawodnika. Szkice możesz dopracować w kalendarzu i opublikować później.</p>
             </div>
             {live}
+          </div>
+        )}
+
+        {detail && (
+          <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-3" onClick={() => setDetail(null)}>
+            <div role="dialog" aria-label="Szczegóły treningu" className="bg-white w-full max-w-xl rounded-2xl p-4 max-h-[92vh] overflow-y-auto space-y-3" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold">
+                  Szczegóły: {DAY_NAMES[detail.di]} {fmtDate(toISO(addDays(weeks![detail.wi].monday, detail.di)))}
+                </h3>
+                <button onClick={() => setDetail(null)} aria-label="Zamknij" className="text-muted text-2xl leading-none px-2">×</button>
+              </div>
+              <div>
+                <Label>Rodzaj</Label>
+                <select className={inputCls} value={detail.cell.type} onChange={(e) => setDetail({ ...detail, cell: { ...detail.cell, type: e.target.value as WorkoutType } })}>
+                  {WORKOUT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <Label>Tytuł</Label>
+                <input className={inputCls} placeholder={autoTitle(detail.cell.type, detail.cell.km)} value={detail.cell.title ?? ""}
+                  onChange={(e) => setDetail({ ...detail, cell: { ...detail.cell, title: e.target.value.trim() ? e.target.value : null } })} />
+              </div>
+              <div>
+                <Label>Opis dla zawodnika</Label>
+                <textarea className={inputCls} rows={4} value={detail.cell.description ?? ""}
+                  onChange={(e) => setDetail({ ...detail, cell: { ...detail.cell, description: e.target.value || null } })} />
+                {!showSteps && (
+                  <button type="button" className="mt-1.5 text-sm font-semibold text-brand-600" onClick={() => setShowSteps(true)}>
+                    Zbuduj trening z kroków (np. 4 × 200 m, 100 m przerwy)
+                  </button>
+                )}
+              </div>
+              {showSteps && (
+                <StepsBuilder
+                  defaultPace={settings.pace}
+                  onClose={() => setShowSteps(false)}
+                  onApply={(r) => {
+                    setDetail({ ...detail, cell: { ...detail.cell, description: r.text, km: r.km, duration: r.min } });
+                    setShowSteps(false);
+                  }}
+                />
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label>Dystans (km)</Label>
+                  <input className={inputCls} inputMode="decimal" value={detail.cell.km ?? ""}
+                    onChange={(e) => { const v = e.target.value.replace(",", "."); setDetail({ ...detail, cell: { ...detail.cell, km: v === "" ? null : Number(v) || 0 } }); }} />
+                </div>
+                <div>
+                  <Label>Czas (min)</Label>
+                  <input className={inputCls} inputMode="numeric" value={detail.cell.duration ?? ""}
+                    onChange={(e) => { const v = e.target.value; setDetail({ ...detail, cell: { ...detail.cell, duration: v === "" ? null : Number(v) || 0 } }); }} />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <button className={btnPrimary} onClick={() => { updateCell(detail.wi, detail.di, detail.cell); setDetail(null); }}>Zastosuj</button>
+                <button className={btnGhost} onClick={() => setDetail(null)}>Anuluj</button>
+              </div>
+            </div>
           </div>
         )}
 

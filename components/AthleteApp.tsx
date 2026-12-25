@@ -8,12 +8,13 @@ import { btnGhost, btnPrimary, CommentThread, inputCls, TypeBadge } from "@/comp
 import { EndRelationButton, JoinCoach } from "@/components/Relation";
 import AccountSection from "@/components/Account";
 import { RpeHelp, WelcomeCard } from "@/components/Onboarding";
+import AthleteEvents from "@/components/AthleteEvents";
 import NotificationBell, { Notif } from "@/components/Notifications";
 import { loadCycles, loadPlanIds, loadRange, RangeData } from "@/lib/data";
 import { matchSessions, StravaActivity, Suggestion } from "@/lib/match";
 import {
   addDays, Comment, Cycle, CYCLE_COLORS, cycleAt, DAY_NAMES, EXEC_STYLE, execState,
-  fmtKm, fmtPace, fromISO, prettyDate, Session, SessionLog, sessionLoad, startOfWeek, toISO,
+  fmtKm, fmtPace, fmtTime, fromISO, prettyDate, Session, SessionLog, sessionLoad, startOfWeek, toISO,
   typeInfo, weekLabel,
 } from "@/lib/workout";
 
@@ -106,8 +107,11 @@ function SessionCard({
     <section className="bg-white border border-line rounded-2xl overflow-hidden" style={{ boxShadow: `inset 0 5px 0 ${t.color}` }}>
       <div className="p-4 pt-5 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <TypeBadge type={session.workout_type} />
-          <span className="text-xs text-muted">{prettyDate(session.session_date)}</span>
+          <div className="flex items-center gap-1.5">
+            <TypeBadge type={session.workout_type} />
+            {session.group_event_id && <span className="text-[11px] font-bold uppercase tracking-wide text-[#6A3F93] bg-[#EFE6F7] rounded px-1.5 py-0.5">Grupowy</span>}
+          </div>
+          <span className="text-xs text-muted">{prettyDate(session.session_date)}{session.start_time ? `, ${fmtTime(session.start_time)}` : ""}</span>
         </div>
         <h3 className="text-2xl font-bold tracking-tight">{session.title}</h3>
         {session.description && <p className="text-[#3A4540] whitespace-pre-line">{session.description}</p>}
@@ -229,6 +233,7 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
   const [loaded, setLoaded] = useState(false);
   const [monday, setMonday] = useState(startOfWeek(new Date()));
   const [openId, setOpenId] = useState<string | null>(null);
+  const [evTick, setEvTick] = useState(0);
 
   const reload = useCallback(async () => {
     const planMap = await loadPlanIds({ athleteId: profile.id });
@@ -317,6 +322,11 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
   function openNotification(n: Notif) {
     if (n.type === "relation_ended") {
       setTab("me");
+      return;
+    }
+    if (n.type === "group_invite") {
+      reload();
+      setTab("today");
       return;
     }
     reload();
@@ -412,7 +422,7 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
       <div className="flex-1 px-4 pt-5 pb-28 space-y-4">
         <div className="flex items-center justify-between">
           <span className="text-lg font-bold text-brand-600">Firtel</span>
-          <NotificationBell userId={profile.id} role="athlete" onOpen={openNotification} onNew={reload} />
+          <NotificationBell userId={profile.id} role="athlete" onOpen={openNotification} onNew={() => { reload(); setEvTick((t) => t + 1); }} />
         </div>
         {!loaded && <p className="text-muted">Ładowanie...</p>}
         {loaded && coachChecked && !coachId && tab !== "me" && (
@@ -434,6 +444,7 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
                 </span>
               )}
             </header>
+            <AthleteEvents meId={profile.id} enabled={!!coachId} refreshTick={evTick} onChanged={reload} />
 
             <WelcomeCard role="athlete" userId={profile.id} />
 
@@ -496,6 +507,7 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
               </div>
             </header>
             <div className="text-sm text-muted -mt-2">{weekLabel(monday)}</div>
+            <AthleteEvents meId={profile.id} enabled={!!coachId} refreshTick={evTick} onChanged={reload} />
             {weekDays.map((d) => {
               const list = data.sessions.filter((s) => s.session_date === d.iso);
               const isToday = d.iso === todayISO;

@@ -33,6 +33,8 @@ export type Session = {
   planned_duration_minutes: number | null;
   workout_type: WorkoutType;
   published?: boolean;
+  group_event_id?: string | null;
+  start_time?: string | null; // HH:MM:SS
 };
 
 export type SessionLog = {
@@ -115,6 +117,20 @@ export function startOfWeek(d: Date): Date {
   const dow = (r.getDay() + 6) % 7; // poniedziałek = 0
   r.setDate(r.getDate() - dow);
   return r;
+}
+
+// Daty w formacie polskim: 25.12.2026 oraz 25.12
+export function fmtDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}.${m}.${y}`;
+}
+export function fmtDay(iso: string): string {
+  const [, m, d] = iso.split("-");
+  return `${d}.${m}`;
+}
+
+export function fmtTime(t: string | null | undefined): string {
+  return t ? t.slice(0, 5) : "";
 }
 
 export const DAY_NAMES = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"];

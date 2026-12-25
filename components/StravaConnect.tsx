@@ -1,5 +1,7 @@
 "use client";
 
+import { fmtDate } from "@/lib/workout";
+
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { LEGAL_VERSION } from "@/lib/legal";
@@ -155,7 +157,7 @@ export default function StravaConnect({ athleteId }: { athleteId: string }) {
           {activities.map((a) => (
             <li key={a.id} className="py-2 flex items-center justify-between text-sm">
               <span className="text-slate-700">
-                {a.activity_type ?? "Aktywność"} · {a.activity_date}
+                {a.activity_type ?? "Aktywność"} · {fmtDate(a.activity_date)}
               </span>
               <span className="text-slate-500">
                 {a.distance_km ? `${a.distance_km} km` : ""}

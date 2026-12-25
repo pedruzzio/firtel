@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabaseClient";
 import CoachAthletes from "@/components/CoachAthletes";
 import CoachCalendar from "@/components/CoachCalendar";
 import CoachLibrary from "@/components/CoachLibrary";
+import CoachEvents from "@/components/CoachEvents";
 import { Modal, btnGhost } from "@/components/shared";
 import AccountSection from "@/components/Account";
 import { WelcomeCard } from "@/components/Onboarding";
@@ -23,7 +24,7 @@ export type AthleteLite = {
   last_name: string | null;
 };
 
-type View = "athletes" | "calendar" | "library";
+type View = "athletes" | "calendar" | "events" | "library";
 
 export default function CoachApp({
   profile,
@@ -63,6 +64,10 @@ export default function CoachApp({
       loadAthletes();
       return;
     }
+    if (n.type === "group_response") {
+      setView("events");
+      return;
+    }
     if (n.athlete_id) {
       setAthleteId(n.athlete_id);
       setView("calendar");
@@ -78,6 +83,7 @@ export default function CoachApp({
   const nav: { key: View; label: string }[] = [
     { key: "athletes", label: "Zawodnicy" },
     { key: "calendar", label: "Kalendarz" },
+    { key: "events", label: "Wydarzenia" },
     { key: "library", label: "Biblioteka" },
   ];
 
@@ -154,6 +160,8 @@ export default function CoachApp({
               if (rest.length === 0) setView("athletes");
             }}
           />
+        ) : view === "events" ? (
+          <CoachEvents coachId={profile.id} athletes={athletes} />
         ) : (
           <CoachLibrary coachId={profile.id} />
         )}

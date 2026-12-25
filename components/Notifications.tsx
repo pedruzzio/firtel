@@ -6,7 +6,7 @@ import { Modal, btnGhost } from "@/components/shared";
 
 export type Notif = {
   id: string;
-  type: "log" | "comment" | "plan_changed" | "athlete_joined" | "relation_ended";
+  type: "log" | "comment" | "plan_changed" | "athlete_joined" | "relation_ended" | "group_invite" | "group_response";
   title: string;
   body: string | null;
   athlete_id: string | null;
@@ -25,10 +25,12 @@ const MUTABLE: Record<Role, { key: string; label: string }[]> = {
   coach: [
     { key: "log", label: "Nowe wyniki zawodników" },
     { key: "comment", label: "Komentarze pod treningami" },
+    { key: "group_response", label: "Odpowiedzi na wydarzenia grupowe" },
   ],
   athlete: [
     { key: "plan_changed", label: "Zmiany w planie" },
     { key: "comment", label: "Komentarze trenera" },
+    { key: "group_invite", label: "Wydarzenia grupowe" },
   ],
 };
 
@@ -43,6 +45,8 @@ const TYPE_COLOR: Record<Notif["type"], string> = {
   plan_changed: "#C26A12",
   athlete_joined: "#0E6B5B",
   relation_ended: "#B3261E",
+  group_invite: "#6A3F93",
+  group_response: "#6A3F93",
 };
 
 function ago(iso: string): string {
