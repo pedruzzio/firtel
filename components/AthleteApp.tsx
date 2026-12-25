@@ -1,5 +1,6 @@
 "use client";
 
+import ActivityDetails from "@/components/ActivityDetails";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import StravaConnect from "@/components/StravaConnect";
@@ -83,6 +84,17 @@ function SessionCard({
       return;
     }
     setMsg("Zapisane!");
+    // Dociągamy w tle przebieg treningu (km-splity, tętno, wykres), żeby trener od razu go widział.
+    if (sug && status !== "skipped") {
+      try {
+        const { data: sess } = await supabase.auth.getSession();
+        await fetch("/api/strava/details", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${sess.session?.access_token}` },
+          body: JSON.stringify({ activityIds: sug.draft.activityIds }),
+        });
+      } catch { /* trener zobaczy przebieg po ponownym otwarciu wpisu przez zawodnika */ }
+    }
     onChanged();
   }
 
@@ -123,6 +135,14 @@ function SessionCard({
                 To nie ten trening
               </button>
             </div>
+          )}
+          {log?.source === "strava" && log.strava_activity_ids?.length > 0 && (
+            <details className="rounded-xl border border-line p-3">
+              <summary className="cursor-pointer text-sm font-bold">Przebieg treningu</summary>
+              <div className="mt-3">
+                <ActivityDetails athleteId={meId} activityIds={log.strava_activity_ids} isOwner />
+              </div>
+            </details>
           )}
           <div className="font-bold">Jak poszło?</div>
           <div className="grid grid-cols-3 gap-2">
@@ -262,6 +282,27 @@ export default function AthleteApp({ profile, onLogout }: { profile: AthleteProf
         if (n) setCoachName(n);
       });
   }, [profile.id, reload, loadActivities, autoSync]);
+
+  // Uzupełnienie przebiegu dla wcześniej zatwierdzonych wpisów ze Stravy (max 5 aktywności naraz).
+  useEffect(() => {
+    const ids = Array.from(
+      new Set(Object.values(data.logs).filter((l) => l.source === "strava").flatMap((l) => l.strava_activity_ids ?? []))
+    );
+    if (ids.length === 0) return;
+    (async () => {
+      const { data: have } = await supabase
+        .from("strava_activity_details").select("strava_activity_id").eq("athlete_id", profile.id).in("strava_activity_id", ids);
+      const got = new Set((have ?? []).map((r: any) => r.strava_activity_id));
+      const missing = ids.filter((i) => !got.has(i)).slice(0, 5);
+      if (missing.length === 0) return;
+      const { data: sess } = await supabase.auth.getSession();
+      await fetch("/api/strava/details", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sess.session?.access_token}` },
+        body: JSON.stringify({ activityIds: missing }),
+      }).catch(() => {});
+    })();
+  }, [data.logs, profile.id]);
 
   function ignoreSuggestion(sessionId: string) {
     const next = Array.from(new Set([...ignored, sessionId]));

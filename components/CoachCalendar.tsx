@@ -1,5 +1,6 @@
 "use client";
 
+import ActivityDetails from "@/components/ActivityDetails";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { AthleteLite } from "@/components/CoachApp";
@@ -509,6 +510,14 @@ export default function CoachCalendar({
                   </div>
                 ) : (
                   <p className="text-sm text-muted">Zawodnik jeszcze nie wpisał wyniku.</p>
+                )}
+                {draftLog?.source === "strava" && draftLog.strava_activity_ids?.length > 0 && athleteId && (
+                  <details className="rounded-xl border border-line p-3">
+                    <summary className="cursor-pointer text-sm font-bold">Przebieg treningu (Strava)</summary>
+                    <div className="mt-3">
+                      <ActivityDetails athleteId={athleteId} activityIds={draftLog.strava_activity_ids} isOwner={false} />
+                    </div>
+                  </details>
                 )}
                 <div className="text-sm font-bold">Komentarze</div>
                 <CommentThread

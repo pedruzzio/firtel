@@ -80,3 +80,39 @@ export async function getUserIdFromToken(accessToken: string): Promise<string | 
   if (error || !data.user) return null;
   return data.user.id;
 }
+
+/** Zwraca ważny token dostępu Stravy zawodnika (odświeża, jeśli wygasł). */
+export async function getValidStravaToken(client: any, userId: string): Promise<string | null> {
+  const { data: c } = await client.from("strava_connections").select("*").eq("athlete_id", userId).maybeSingle();
+  if (!c) return null;
+  if (new Date(c.token_expires_at).getTime() > Date.now() + 60_000) return c.access_token as string;
+  const r = await refreshStravaToken(c.refresh_token);
+  await client
+    .from("strava_connections")
+    .update({
+      access_token: r.access_token,
+      refresh_token: r.refresh_token,
+      token_expires_at: new Date(r.expires_at * 1000).toISOString(),
+    })
+    .eq("athlete_id", userId);
+  return r.access_token;
+}
+
+export async function fetchStravaActivityDetail(accessToken: string, id: string) {
+  const res = await fetch(`${STRAVA_API_BASE}/activities/${encodeURIComponent(id)}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) throw new Error(`Strava activity ${id}: ${res.status}`);
+  return res.json();
+}
+
+/** Strumienie mogą nie istnieć (np. aktywność ręczna) - wtedy zwracamy null. */
+export async function fetchStravaStreams(accessToken: string, id: string) {
+  const keys = "time,distance,heartrate,velocity_smooth,altitude";
+  const res = await fetch(
+    `${STRAVA_API_BASE}/activities/${encodeURIComponent(id)}/streams?keys=${keys}&key_by_type=true`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!res.ok) return null;
+  return res.json();
+}
